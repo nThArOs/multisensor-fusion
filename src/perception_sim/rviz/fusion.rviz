@@ -1,0 +1,56 @@
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+Visualization Manager:
+  Class: ""
+  Displays:
+    - Class: rviz_default_plugins/Grid
+      Name: Grid
+      Enabled: true
+      Cell Size: 10
+      Plane Cell Count: 30
+    - Class: rviz_default_plugins/TF
+      Name: TF
+      Enabled: true
+      Show Names: true
+      Marker Scale: 2
+    - Class: rviz_default_plugins/PointCloud2
+      Name: Lidar
+      Enabled: true
+      Topic:
+        Value: /lidar/points
+        Reliability Policy: Best Effort
+      Size (m): 0.05
+      Style: Points
+      Color Transformer: AxisColor
+      Axis: Z
+      Decay Time: 0
+    - Class: rviz_default_plugins/MarkerArray
+      Name: Pistes
+      Enabled: true
+      Topic:
+        Value: /fusion/markers
+    - Class: rviz_default_plugins/Image
+      Name: Camera IR
+      Enabled: true
+      Topic:
+        Value: /thermal/image
+        Reliability Policy: Best Effort
+      Normalize Range: true
+  Global Options:
+    Fixed Frame: odom
+    Background Color: 30; 30; 36
+    Frame Rate: 30
+  Views:
+    Current:
+      Class: rviz_default_plugins/Orbit
+      Distance: 90
+      Focal Point:
+        X: 35
+        Y: 0
+        Z: 0
+      Pitch: 0.8
+      Yaw: 3.6
+Window Geometry:
+  Width: 1600
+  Height: 950

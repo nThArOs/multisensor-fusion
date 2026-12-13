@@ -1,0 +1,111 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  format:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: clang-format
+        run: |
+          sudo apt-get update && sudo apt-get install -y clang-format-18
+          find src -regex '.*\.\(cpp\|hpp\|cu\|cuh\)' | xargs clang-format-18 --dry-run --Werror
+
+  core-cpu:
+    name: perception_core (CPU, tests + sanitizers)
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        build_type: [Release, Debug]
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y libeigen3-dev libgtest-dev cmake ninja-build
+      - name: Configure
+        run: >
+          cmake -S src/perception_core -B build -G Ninja
+          -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
+          -DPERCEPTION_WITH_CUDA=OFF
+          ${{ matrix.build_type == 'Debug' && '-DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"' || '' }}
+      - run: cmake --build build
+      - run: ctest --test-dir build --output-on-failure
+      - name: Démo de fusion
+        if: matrix.build_type == 'Release'
+        run: ./build/fusion_demo 5 | tee fusion_demo.txt
+      - uses: actions/upload-artifact@v4
+        if: matrix.build_type == 'Release'
+        with:
+          name: fusion-demo
+          path: fusion_demo.txt
+
+  core-cuda:
+    name: perception_core (compilation CUDA)
+    runs-on: ubuntu-24.04
+    container: nvidia/cuda:12.6.3-devel-ubuntu24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: apt-get update && apt-get install -y libeigen3-dev libgtest-dev cmake ninja-build
+      - run: >
+          cmake -S src/perception_core -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          -DPERCEPTION_WITH_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES="75;86;87;89"
+      - run: cmake --build build
+      # Pas de GPU sur les runners : les tests passent par le repli CPU,
+      # le test de cohérence CPU/GPU est automatiquement ignoré.
+      - run: ctest --test-dir build --output-on-failure
+
+  ros:
+    name: Workspace ROS 2 Jazzy
+    runs-on: ubuntu-24.04
+    container: ros:jazzy
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dépendances
+        run: |
+          apt-get update
+          rosdep update --rosdistro jazzy
+          rosdep install --from-paths src --ignore-src -y --rosdistro jazzy
+      - name: Build
+        shell: bash
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          colcon build --event-handlers console_direct+ \
+            --cmake-args -DCMAKE_BUILD_TYPE=Release -DPERCEPTION_WITH_CUDA=OFF
+      - name: Tests
+        shell: bash
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          colcon test --event-handlers console_direct+
+          colcon test-result --verbose
+
+  docker:
+    name: Image Docker
+    runs-on: ubuntu-24.04
+    if: github.event_name == 'push'
+    needs: [core-cpu, ros]
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile
+          target: runtime
+          push: true
+          tags: ghcr.io/${{ github.repository }}:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

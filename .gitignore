@@ -1,0 +1,10 @@
+build/
+install/
+log/
+results/
+.cache/
+compile_commands.json
+*.swp
+.vscode/
+.idea/
+__pycache__/

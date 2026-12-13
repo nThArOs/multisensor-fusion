@@ -1,0 +1,9 @@
+# Extrinsèques NOMINALES base_link -> capteurs (publiées en TF statiques).
+# xyz en m, rpy en rad. Le lidar, les caméras et l'IMU correspondent au montage du SDF.
+# Le radar est volontairement décalé de son montage réel (voir perception.yaml,
+# radar_sim.true_mount_*) pour démontrer la calibration en ligne.
+sensors:
+  lidar_link:   {xyz: [0.0, 0.0, 2.0],  rpy: [0.0, 0.0, 0.0]}
+  thermal_link: {xyz: [0.5, 0.0, 2.0],  rpy: [0.0, 0.0, 0.0]}
+  eo_link:      {xyz: [0.5, 0.0, 2.1],  rpy: [0.0, 0.0, 0.0]}
+  radar_link:   {xyz: [1.0, 0.0, 1.0],  rpy: [0.0, 0.0, 0.0]}

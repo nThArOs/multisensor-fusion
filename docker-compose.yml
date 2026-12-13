@@ -1,0 +1,60 @@
+# Usage :
+#   docker compose build
+#   xhost +local:docker && docker compose up demo       # avec Gazebo + RViz (X11)
+#   docker compose up headless                          # sans affichage (serveur, CI)
+#   docker compose run --rm dev                         # shell de dev, sources montées
+x-gpu: &gpu
+  deploy:
+    resources:
+      reservations:
+        devices:
+          - driver: nvidia
+            count: all
+            capabilities: [gpu]
+
+x-ros: &ros
+  image: msf:runtime
+  network_mode: host
+  ipc: host
+  environment:
+    - ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-42}
+
+services:
+  demo:
+    <<: [*ros, *gpu]
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      target: runtime
+    environment:
+      - DISPLAY=${DISPLAY}
+      - QT_X11_NO_MITSHM=1
+      - ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-42}
+    volumes:
+      - /tmp/.X11-unix:/tmp/.X11-unix:rw
+      - ./results:/tmp/results
+    command: ros2 launch perception_sim demo.launch.py
+
+  headless:
+    <<: [*ros, *gpu]
+    volumes:
+      - ./results:/tmp/results
+    command: >
+      ros2 launch perception_sim demo.launch.py headless:=true rviz:=false
+
+  dev:
+    <<: [*ros, *gpu]
+    image: msf:dev
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      target: dev
+    environment:
+      - DISPLAY=${DISPLAY}
+      - ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-42}
+    volumes:
+      - ./src:/ws/src
+      - /tmp/.X11-unix:/tmp/.X11-unix:rw
+    stdin_open: true
+    tty: true
+    command: bash

@@ -51,6 +51,10 @@ set(CORE_SOURCES
   src/tracking/assignment.cpp
   src/tracking/track_lifecycle.cpp
   src/tracking/multi_target_tracker.cpp
+  src/mapping/voxel_map.cpp
+  src/planning/local_planner.cpp
+  src/planning/mission.cpp
+  src/inspection/anomaly_mapper.cpp
 )
 
 if(_use_cuda)
@@ -90,9 +94,12 @@ if(PERCEPTION_BUILD_DEMO)
   add_executable(fusion_demo tools/fusion_demo.cpp)
   target_include_directories(fusion_demo PRIVATE tools)
   target_link_libraries(fusion_demo PRIVATE perception_core)
+  add_executable(inspection_sim tools/inspection_sim.cpp)
+  target_include_directories(inspection_sim PRIVATE tools)
+  target_link_libraries(inspection_sim PRIVATE perception_core)
   add_executable(bench_preprocess tools/bench_preprocess.cpp)
   target_link_libraries(bench_preprocess PRIVATE perception_core)
-  install(TARGETS fusion_demo bench_preprocess RUNTIME DESTINATION lib/${PROJECT_NAME})
+  install(TARGETS fusion_demo bench_preprocess inspection_sim RUNTIME DESTINATION lib/${PROJECT_NAME})
 endif()
 
 # --- Tests ----------------------------------------------------------------------
@@ -107,6 +114,11 @@ if(BUILD_TESTING)
     test/radar_test.cpp
     test/tracking_test.cpp
     test/scenario_test.cpp
+    test/frames_test.cpp
+    test/mapping_test.cpp
+    test/planning_test.cpp
+    test/inspection_test.cpp
+    test/inspection_flight_test.cpp
   )
   target_include_directories(perception_core_tests PRIVATE tools)
   target_link_libraries(perception_core_tests PRIVATE perception_core GTest::gtest_main)

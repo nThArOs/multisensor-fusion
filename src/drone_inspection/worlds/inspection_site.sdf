@@ -1,0 +1,166 @@
+<?xml version="1.0" ?>
+<!--
+  Site d'inspection : un bâtiment dont 4 façades présentent des défauts thermiques
+  (plaques à 332-345 K), un pylône sur la trajectoire d'orbite, des arbres sur le chemin
+  de décollage et un abri. Le drone x500_inspection est posé au point (0, 0).
+  Fichier généré : voir le README du paquet drone_inspection.
+-->
+<sdf version="1.9">
+  <world name="inspection_site">
+    <physics name="4ms" type="ignored">
+      <max_step_size>0.004</max_step_size>
+      <real_time_factor>1.0</real_time_factor>
+      <real_time_update_rate>250</real_time_update_rate>
+    </physics>
+    <gravity>0 0 -9.8</gravity>
+    <magnetic_field>6e-06 2.3e-05 -4.2e-05</magnetic_field>
+    <atmosphere type="adiabatic"/>
+    <spherical_coordinates>
+      <surface_model>EARTH_WGS84</surface_model>
+      <world_frame_orientation>ENU</world_frame_orientation>
+      <latitude_deg>47.2050</latitude_deg>
+      <longitude_deg>-1.5800</longitude_deg>
+      <elevation>10</elevation>
+    </spherical_coordinates>
+
+    <plugin filename="gz-sim-physics-system" name="gz::sim::systems::Physics"/>
+    <plugin filename="gz-sim-user-commands-system" name="gz::sim::systems::UserCommands"/>
+    <plugin filename="gz-sim-scene-broadcaster-system" name="gz::sim::systems::SceneBroadcaster"/>
+    <plugin filename="gz-sim-contact-system" name="gz::sim::systems::Contact"/>
+    <plugin filename="gz-sim-imu-system" name="gz::sim::systems::Imu"/>
+    <plugin filename="gz-sim-air-pressure-system" name="gz::sim::systems::AirPressure"/>
+    <plugin filename="gz-sim-magnetometer-system" name="gz::sim::systems::Magnetometer"/>
+    <plugin filename="gz-sim-navsat-system" name="gz::sim::systems::NavSat"/>
+    <plugin filename="gz-sim-apply-link-wrench-system" name="gz::sim::systems::ApplyLinkWrench"/>
+    <plugin filename="gz-sim-sensors-system" name="gz::sim::systems::Sensors">
+      <render_engine>ogre2</render_engine>
+    </plugin>
+
+    <scene>
+      <ambient>0.6 0.6 0.6 1</ambient>
+      <background>0.72 0.82 0.92 1</background>
+      <grid>false</grid>
+    </scene>
+    <light type="directional" name="sun">
+      <cast_shadows>true</cast_shadows>
+      <pose>0 0 60 0 0 0</pose>
+      <diffuse>0.9 0.9 0.9 1</diffuse>
+      <specular>0.2 0.2 0.2 1</specular>
+      <direction>-0.4 0.3 -0.9</direction>
+    </light>
+
+    <model name="ground_plane">
+      <static>true</static>
+      <link name="link">
+        <collision name="c"><geometry><plane><normal>0 0 1</normal><size>300 300</size></plane></geometry></collision>
+        <visual name="v"><geometry><plane><normal>0 0 1</normal><size>300 300</size></plane></geometry>
+          <material><ambient>0.42 0.52 0.36 1</ambient><diffuse>0.42 0.52 0.36 1</diffuse></material></visual>
+      </link>
+    </model>
+
+    <model name="batiment">
+      <static>true</static>
+      <pose>20 0 5 0 0 0.0</pose>
+      <link name="link">
+        <collision name="c"><geometry><box><size>10 8 10</size></box></geometry></collision>
+        <visual name="v"><geometry><box><size>10 8 10</size></box></geometry>
+          <material><ambient>0.62 0.65 0.70 1</ambient><diffuse>0.62 0.65 0.70 1</diffuse></material></visual>
+      </link>
+    </model>
+    <model name="pylone">
+      <static>true</static>
+      <pose>29.4 3.9 6 0 0 0.0</pose>
+      <link name="link">
+        <collision name="c"><geometry><box><size>0.8 0.8 12</size></box></geometry></collision>
+        <visual name="v"><geometry><box><size>0.8 0.8 12</size></box></geometry>
+          <material><ambient>0.85 0.45 0.20 1</ambient><diffuse>0.85 0.45 0.20 1</diffuse></material></visual>
+      </link>
+    </model>
+    <model name="arbre_1">
+      <static>true</static>
+      <pose>5 0.5 3 0 0 0.3</pose>
+      <link name="link">
+        <collision name="c"><geometry><box><size>2 2 6</size></box></geometry></collision>
+        <visual name="v"><geometry><box><size>2 2 6</size></box></geometry>
+          <material><ambient>0.25 0.55 0.18 1</ambient><diffuse>0.25 0.55 0.18 1</diffuse></material></visual>
+      </link>
+    </model>
+    <model name="arbre_2">
+      <static>true</static>
+      <pose>12 -11 3.5 0 0 0.0</pose>
+      <link name="link">
+        <collision name="c"><geometry><box><size>2.4 2.4 7</size></box></geometry></collision>
+        <visual name="v"><geometry><box><size>2.4 2.4 7</size></box></geometry>
+          <material><ambient>0.25 0.55 0.18 1</ambient><diffuse>0.25 0.55 0.18 1</diffuse></material></visual>
+      </link>
+    </model>
+    <model name="abri">
+      <static>true</static>
+      <pose>26 -10 1.5 0 0 0.4</pose>
+      <link name="link">
+        <collision name="c"><geometry><box><size>4 3 3</size></box></geometry></collision>
+        <visual name="v"><geometry><box><size>4 3 3</size></box></geometry>
+          <material><ambient>0.65 0.52 0.32 1</ambient><diffuse>0.65 0.52 0.32 1</diffuse></material></visual>
+      </link>
+    </model>
+
+    <model name="defaut_thermique_1">
+      <static>true</static>
+      <pose>14.98 -1.5 3.0 0 0 0</pose>
+      <link name="link">
+        <visual name="v">
+          <geometry><box><size>0.04 0.6 0.6</size></box></geometry>
+          <material><ambient>0.35 0.35 0.38 1</ambient><diffuse>0.35 0.35 0.38 1</diffuse></material>
+          <plugin filename="gz-sim-thermal-system" name="gz::sim::systems::Thermal">
+            <temperature>338</temperature>
+          </plugin>
+        </visual>
+      </link>
+    </model>
+    <model name="defaut_thermique_2">
+      <static>true</static>
+      <pose>22.0 -4.02 7.0 0 0 0</pose>
+      <link name="link">
+        <visual name="v">
+          <geometry><box><size>0.6 0.04 0.6</size></box></geometry>
+          <material><ambient>0.35 0.35 0.38 1</ambient><diffuse>0.35 0.35 0.38 1</diffuse></material>
+          <plugin filename="gz-sim-thermal-system" name="gz::sim::systems::Thermal">
+            <temperature>345</temperature>
+          </plugin>
+        </visual>
+      </link>
+    </model>
+    <model name="defaut_thermique_3">
+      <static>true</static>
+      <pose>25.02 2.0 2.5 0 0 0</pose>
+      <link name="link">
+        <visual name="v">
+          <geometry><box><size>0.04 0.6 0.6</size></box></geometry>
+          <material><ambient>0.35 0.35 0.38 1</ambient><diffuse>0.35 0.35 0.38 1</diffuse></material>
+          <plugin filename="gz-sim-thermal-system" name="gz::sim::systems::Thermal">
+            <temperature>332</temperature>
+          </plugin>
+        </visual>
+      </link>
+    </model>
+    <model name="defaut_thermique_4">
+      <static>true</static>
+      <pose>17.0 4.02 5.5 0 0 0</pose>
+      <link name="link">
+        <visual name="v">
+          <geometry><box><size>0.6 0.04 0.6</size></box></geometry>
+          <material><ambient>0.35 0.35 0.38 1</ambient><diffuse>0.35 0.35 0.38 1</diffuse></material>
+          <plugin filename="gz-sim-thermal-system" name="gz::sim::systems::Thermal">
+            <temperature>340</temperature>
+          </plugin>
+        </visual>
+      </link>
+    </model>
+
+    <include>
+      <uri>model://x500_inspection</uri>
+      <name>drone</name>
+      <pose>0 0 0.25 0 0 0</pose>
+    </include>
+  </world>
+</sdf>

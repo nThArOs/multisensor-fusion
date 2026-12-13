@@ -66,6 +66,8 @@ jobs:
     container: ros:jazzy
     steps:
       - uses: actions/checkout@v4
+      - name: px4_msgs (interface PX4 v1.16)
+        run: git clone --depth 1 --branch release/1.16 https://github.com/PX4/px4_msgs.git src/px4_msgs
       - name: Dépendances
         run: |
           apt-get update

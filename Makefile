@@ -1,5 +1,5 @@
 # Raccourcis de développement
-.PHONY: core test demo bench docker up headless dev format clean
+.PHONY: core test demo inspection bench docker up headless dev format clean
 
 BUILD ?= build/core
 
@@ -12,6 +12,9 @@ test: core       ## Tests unitaires + intégration
 
 demo: core       ## Compare les combinaisons de capteurs (sans ROS)
 	$(BUILD)/fusion_demo 10
+
+inspection: core ## Vol d'inspection simulé en boucle fermée (sans ROS)
+	$(BUILD)/inspection_sim
 
 bench: core      ## Prétraitement lidar CPU vs CUDA
 	$(BUILD)/bench_preprocess 131072 50

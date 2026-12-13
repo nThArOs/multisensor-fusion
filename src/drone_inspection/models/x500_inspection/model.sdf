@@ -1,0 +1,106 @@
+<?xml version="1.0"?>
+<!--
+  X500 (modèle PX4) + charge utile d'inspection. L'inclusion « merge » garde tous les
+  liens et plugins du X500 au premier niveau : PX4 s'y attache comme au modèle d'origine.
+  Repère corps : x devant, y gauche, z haut. Le tangage positif incline vers le bas.
+-->
+<sdf version="1.9">
+  <model name="x500_inspection">
+    <include merge="true">
+      <uri>model://x500</uri>
+    </include>
+
+    <!-- Lidar 3D 16 nappes sous le drone (type Velodyne VLP-16 / Livox) -->
+    <link name="lidar_link">
+      <pose relative_to="base_link">0 0 -0.12 0 0 0</pose>
+      <inertial><mass>0.08</mass><inertia><ixx>1e-4</ixx><iyy>1e-4</iyy><izz>1e-4</izz></inertia></inertial>
+      <visual name="lidar_visual">
+        <geometry><cylinder><radius>0.04</radius><length>0.05</length></cylinder></geometry>
+        <material><diffuse>0.1 0.1 0.1 1</diffuse></material>
+      </visual>
+      <sensor name="lidar" type="gpu_lidar">
+        <topic>/drone/lidar</topic>
+        <gz_frame_id>lidar_link</gz_frame_id>
+        <update_rate>10</update_rate>
+        <always_on>1</always_on>
+        <lidar>
+          <scan>
+            <horizontal><samples>720</samples><resolution>1</resolution>
+              <min_angle>-3.14159</min_angle><max_angle>3.14159</max_angle></horizontal>
+            <vertical><samples>16</samples><resolution>1</resolution>
+              <min_angle>-0.5236</min_angle><max_angle>0.2618</max_angle></vertical>
+          </scan>
+          <range><min>0.3</min><max>40</max><resolution>0.01</resolution></range>
+          <noise><type>gaussian</type><mean>0</mean><stddev>0.02</stddev></noise>
+        </lidar>
+      </sensor>
+    </link>
+    <joint name="lidar_joint" type="fixed"><parent>base_link</parent><child>lidar_link</child></joint>
+
+    <!-- Radar courte portée vers l'avant : quelques faisceaux larges, bruit fort -->
+    <link name="radar_link">
+      <pose relative_to="base_link">0.15 0 -0.05 0 0 0</pose>
+      <inertial><mass>0.03</mass><inertia><ixx>1e-5</ixx><iyy>1e-5</iyy><izz>1e-5</izz></inertia></inertial>
+      <visual name="radar_visual">
+        <geometry><box><size>0.02 0.06 0.04</size></box></geometry>
+        <material><diffuse>0.8 0.8 0.8 1</diffuse></material>
+      </visual>
+      <sensor name="radar" type="gpu_lidar">
+        <topic>/drone/radar</topic>
+        <gz_frame_id>radar_link</gz_frame_id>
+        <update_rate>10</update_rate>
+        <always_on>1</always_on>
+        <lidar>
+          <scan>
+            <horizontal><samples>11</samples><resolution>1</resolution>
+              <min_angle>-0.5236</min_angle><max_angle>0.5236</max_angle></horizontal>
+            <vertical><samples>3</samples><resolution>1</resolution>
+              <min_angle>-0.157</min_angle><max_angle>0.157</max_angle></vertical>
+          </scan>
+          <range><min>0.5</min><max>60</max><resolution>0.05</resolution></range>
+          <noise><type>gaussian</type><mean>0</mean><stddev>0.15</stddev></noise>
+        </lidar>
+      </sensor>
+    </link>
+    <joint name="radar_joint" type="fixed"><parent>base_link</parent><child>radar_link</child></joint>
+
+    <!-- Nacelle fixe inclinée de 15° vers le bas : caméra infrarouge + caméra visible -->
+    <link name="thermal_link">
+      <pose relative_to="base_link">0.12 0 -0.08 0 0.2618 0</pose>
+      <inertial><mass>0.04</mass><inertia><ixx>1e-5</ixx><iyy>1e-5</iyy><izz>1e-5</izz></inertia></inertial>
+      <visual name="thermal_visual">
+        <geometry><box><size>0.03 0.03 0.03</size></box></geometry>
+        <material><diffuse>0.9 0.3 0.1 1</diffuse></material>
+      </visual>
+      <sensor name="thermal" type="thermal_camera">
+        <topic>/drone/thermal/image</topic>
+        <gz_frame_id>thermal_link</gz_frame_id>
+        <update_rate>10</update_rate>
+        <always_on>1</always_on>
+        <camera>
+          <horizontal_fov>1.2</horizontal_fov>
+          <image><width>320</width><height>240</height><format>L16</format></image>
+          <clip><near>0.2</near><far>120</far></clip>
+        </camera>
+      </sensor>
+    </link>
+    <joint name="thermal_joint" type="fixed"><parent>base_link</parent><child>thermal_link</child></joint>
+
+    <link name="camera_link">
+      <pose relative_to="base_link">0.12 0 -0.04 0 0.2618 0</pose>
+      <inertial><mass>0.03</mass><inertia><ixx>1e-5</ixx><iyy>1e-5</iyy><izz>1e-5</izz></inertia></inertial>
+      <sensor name="camera" type="camera">
+        <topic>/drone/camera/image</topic>
+        <gz_frame_id>camera_link</gz_frame_id>
+        <update_rate>15</update_rate>
+        <always_on>1</always_on>
+        <camera>
+          <horizontal_fov>1.2</horizontal_fov>
+          <image><width>640</width><height>480</height><format>R8G8B8</format></image>
+          <clip><near>0.1</near><far>300</far></clip>
+        </camera>
+      </sensor>
+    </link>
+    <joint name="camera_joint" type="fixed"><parent>base_link</parent><child>camera_link</child></joint>
+  </model>
+</sdf>

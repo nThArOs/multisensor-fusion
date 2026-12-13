@@ -1,0 +1,36 @@
+px4_bridge:
+  ros__parameters:
+    odom_frame: odom
+    base_frame: base_link
+    setpoint_rate: 20.0
+    command_timeout: 0.5
+    auto_arm: true
+
+inspection_navigator:
+  ros__parameters:
+    world_frame: odom
+    base_frame: base_link
+    # Mission : orbites autour du bâtiment (coordonnées ENU relatives au point de décollage)
+    structure_center: [20.0, 0.0]
+    orbit_radius: 11.0
+    orbit_altitudes: [4.0, 8.0]
+    points_per_orbit: 8
+    waypoint_hold: 1.0
+    # Carte et évitement
+    map_resolution: 0.25
+    map_max_range: 40.0
+    safety_radius: 1.0
+    max_speed: 2.0
+    planning_horizon: 5.0
+    # Défauts thermiques
+    anomaly_confirm_views: 3
+    anomaly_max_incidence_deg: 60.0
+    report_file: /tmp/inspection_report.yaml
+
+thermal_detector:
+  ros__parameters:
+    backend: cpu
+    sigma_k: 4.0
+    min_temperature_k: 320.0
+    min_area_px: 4
+    thermal_resolution: 0.01

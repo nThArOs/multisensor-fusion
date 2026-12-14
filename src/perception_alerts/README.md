@@ -12,6 +12,11 @@ Les deux côtés sont indépendants et ne se parlent qu'en HTTP ([PROTOCOLE.md](
 
 La plateforme accepte plusieurs drones (la démo n'en fait voler qu'un).
 
+![Page de l'opérateur : file des alertes, carte, détail d'une alerte](../../docs/images/console.png)
+
+*La page de l'opérateur, ici sur des alertes d'une patrouille simulée rejouée (d'où le bandeau
+indiquant qu'aucun drone ne donne de nouvelles). Vue d'ensemble du projet : [README principal](../../README.md).*
+
 ## Lancer (Ubuntu 24.04, ROS 2 Jazzy)
 
 ```bash
@@ -92,6 +97,32 @@ La déduplication se fait à bord.
 
 Une alerte n'est levée qu'après `min_sightings` images. Ses mises à jour partent au plus toutes les
 2 s.
+
+```mermaid
+stateDiagram-v2
+  state "Candidate (à bord)" as C
+  state "Levée, dans la boîte d'envoi" as L
+  state "En attente (plateforme)" as P
+  state "Validée" as V
+  state "Rejetée" as R
+  state "Abandonnée" as X
+
+  [*] --> C : première observation
+  C --> C : nouvelle image
+  C --> L : min_sightings images
+  C --> [*] : oubliée
+  L --> P : réponse 200
+  L --> L : liaison coupée, nouvel essai
+  L --> X : message refusé (400, 413, 422) ou boîte pleine
+  P --> V : opérateur
+  P --> R : opérateur
+  V --> [*]
+  R --> [*]
+  X --> [*]
+```
+
+En attente, une alerte reçoit encore les mises à jour du drone. Une candidate est oubliée quand la mémoire bornée est pleine ou, sans position, quand son épisode
+expire. Une alerte validée ou rejetée est figée : les messages suivants du drone ne la modifient plus.
 
 ## Coupures et pannes
 

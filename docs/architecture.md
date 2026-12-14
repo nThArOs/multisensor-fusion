@@ -7,6 +7,27 @@
 3. **Les nœuds ROS sont de fines couches d'adaptation.** Ils lisent les paramètres, convertissent les messages (`conversions.hpp`) et délèguent au cœur.
 4. **CUDA reste confiné aux fichiers `.cu`.** Aucun en-tête public n'inclut `cuda_runtime.h`. Sans CUDA, un *stub* est compilé et tout bascule sur le CPU.
 
+## Paquets
+
+Les flèches vont du paquet vers ce dont il dépend.
+
+```mermaid
+flowchart TD
+  sim["perception_sim<br/>mondes, launch, scripts"] --> ros["perception_ros<br/>nœuds de perception"]
+  ros --> core["perception_core<br/>C++17, sans ROS"]
+  ros --> msgs["perception_msgs"]
+  insp["drone_inspection<br/>pont PX4, navigation"] --> core
+  insp --> msgs
+  insp -. à l'exécution .-> ros
+  alerts["perception_alerts<br/>Python"]
+  sim -. "scripts : targets.yaml, détecteur" .-> alerts
+```
+
+`perception_alerts` ne dépend ni du cœur C++ ni de la fusion. Son côté drone est un nœud ROS 2, sa
+plateforme un programme Python sans ROS ; les deux se parlent en HTTP
+([PROTOCOLE.md](../src/perception_alerts/PROTOCOLE.md), détails dans son
+[README](../src/perception_alerts/README.md)).
+
 ## Modules de `perception_core`
 
 | Module (namespace) | Rôle | Principaux types |
@@ -19,6 +40,9 @@
 | `radar` (`perception::radar`) | Modèle physique et simulateur | `RadarParams`, `idealMeasurement`, `RadarSimulator` |
 | `tracking` (`perception::tracking`) | Pistage multi-cibles | `MotionModel`, `MeasurementModel`, `TrackLifecycle`, `MultiTargetTracker` |
 | `navigation` (`perception::nav`) | Évitement réactif et choix du point à observer | `ObstacleAvoider`, `AttentionSelector` |
+| `mapping` (`perception::mapping`) | Carte d'occupation 3D | `VoxelMap` |
+| `planning` (`perception::planning`) | Évitement et mission d'inspection | `LocalPlanner`, `MissionManager` |
+| `inspection` (`perception::inspection`) | Géolocalisation des défauts IR | `AnomalyMapper` |
 | `gpu` (`perception::gpu`) | Backends CUDA | `isAvailable()`, `makeCudaPreprocessor()`, `DeviceBuffer<T>` |
 
 Dépendances, toujours vers le bas, sans cycle :
@@ -33,6 +57,10 @@ flowchart TD
   thermal --> calibration
   radar --> common
   navigation --> common
+  mapping --> common
+  mapping --> lidar
+  planning --> mapping
+  inspection --> mapping
   lidar -. fabrique .-> gpu
   thermal -. fabrique .-> gpu
   gpu --> lidar

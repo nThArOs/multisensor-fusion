@@ -18,6 +18,7 @@ struct SensorState {
 struct CartesianMeasurement {
   Vec3 position{Vec3::Zero()};
   Mat3 covariance{Mat3::Identity()};
+  double moving_fraction{0};  ///< part des points apparus dans de l\'espace libre
 };
 
 /// Mesure radar sphérique + vitesse radiale, repère du radar.
@@ -33,6 +34,7 @@ struct BearingMeasurement {
   SensorState sensor;
   BearingDetection detection;
   double sigma_azimuth{0.002}, sigma_elevation{0.002};
+  double vehicle_score{-1.0};  ///< -1 : le capteur ne classe pas
 };
 
 using MeasurementData = std::variant<CartesianMeasurement, RadarMeasurement, BearingMeasurement>;

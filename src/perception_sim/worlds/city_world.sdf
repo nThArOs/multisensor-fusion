@@ -1,0 +1,411 @@
+<?xml version="1.0" ?>
+<!--
+  Variante urbaine de fusion_world.sdf (drone X3 : OpenRobotics, CC BY 4.0).
+  Monde Gazebo Harmonic : un porteur équipé d'un lidar 32 nappes, d'une caméra infrarouge,
+  d'une caméra visible et d'une IMU, et trois cibles chaudes en mouvement.
+  Les mobiles sont pilotés en vitesse (plugin VelocityControl) par scenario_driver_node.
+  Le radar n'existe pas dans Gazebo : il est simulé par radar_sim_node à partir des poses.
+-->
+<sdf version="1.9">
+  <world name="fusion_world">
+    <physics name="1ms" type="ignored">
+      <max_step_size>0.004</max_step_size>
+      <real_time_factor>1.0</real_time_factor>
+    </physics>
+    <plugin filename="gz-sim-physics-system" name="gz::sim::systems::Physics"/>
+    <plugin filename="gz-sim-user-commands-system" name="gz::sim::systems::UserCommands"/>
+    <plugin filename="gz-sim-scene-broadcaster-system" name="gz::sim::systems::SceneBroadcaster"/>
+    <plugin filename="gz-sim-sensors-system" name="gz::sim::systems::Sensors">
+      <render_engine>ogre2</render_engine>
+    </plugin>
+    <plugin filename="gz-sim-imu-system" name="gz::sim::systems::Imu"/>
+
+    <gravity>0 0 -9.81</gravity>
+    <scene>
+      <ambient>0.6 0.6 0.6 1</ambient>
+      <background>0.7 0.8 0.9 1</background>
+    </scene>
+
+    <light type="directional" name="sun">
+      <cast_shadows>true</cast_shadows>
+      <pose>0 0 50 0 0 0</pose>
+      <diffuse>0.9 0.9 0.9 1</diffuse>
+      <direction>-0.5 0.2 -0.9</direction>
+    </light>
+
+    <model name="ground">
+      <static>true</static>
+      <link name="link">
+        <collision name="c"><geometry><plane><normal>0 0 1</normal><size>600 600</size></plane></geometry></collision>
+        <visual name="v"><geometry><plane><normal>0 0 1</normal><size>600 600</size></plane></geometry><material><ambient>0.42 0.45 0.38 1</ambient><diffuse>0.42 0.45 0.38 1</diffuse></material></visual>
+        <visual name="walk_av"><pose>100 0 0.005 0 0 0</pose><cast_shadows>false</cast_shadows><geometry><box><size>320 24 0.01</size></box></geometry><material><ambient>0.55 0.54 0.52 1</ambient><diffuse>0.55 0.54 0.52 1</diffuse></material></visual>
+        <visual name="walk_cross0"><pose>40 0 0.006 0 0 0</pose><cast_shadows>false</cast_shadows><geometry><box><size>12 200 0.01</size></box></geometry><material><ambient>0.55 0.54 0.52 1</ambient><diffuse>0.55 0.54 0.52 1</diffuse></material></visual>
+        <visual name="walk_cross1"><pose>56 0 0.006 0 0 0</pose><cast_shadows>false</cast_shadows><geometry><box><size>12 200 0.01</size></box></geometry><material><ambient>0.55 0.54 0.52 1</ambient><diffuse>0.55 0.54 0.52 1</diffuse></material></visual>
+        <visual name="avenue"><pose>100 0 0.012 0 0 0</pose><cast_shadows>false</cast_shadows><geometry><box><size>320 16 0.01</size></box></geometry><material><ambient>0.12 0.12 0.13 1</ambient><diffuse>0.12 0.12 0.13 1</diffuse></material></visual>
+        <visual name="cross0"><pose>40 0 0.013 0 0 0</pose><cast_shadows>false</cast_shadows><geometry><box><size>8 200 0.01</size></box></geometry><material><ambient>0.12 0.12 0.13 1</ambient><diffuse>0.12 0.12 0.13 1</diffuse></material></visual>
+        <visual name="cross1"><pose>56 0 0.013 0 0 0</pose><cast_shadows>false</cast_shadows><geometry><box><size>8 200 0.01</size></box></geometry><material><ambient>0.12 0.12 0.13 1</ambient><diffuse>0.12 0.12 0.13 1</diffuse></material></visual>
+        <visual name="dash0"><pose>-58 0 0.02 0 0 0</pose><cast_shadows>false</cast_shadows><geometry><box><size>3.5 0.18 0.01</size></box></geometry><material><ambient>0.92 0.92 0.88 1</ambient><diffuse>0.92 0.92 0.88 1</diffuse></material></visual>
+        <visual name="dash1"><pose>-50 0 0.02 0 0 0</pose><cast_shadows>false</cast_shadows><geometry><box><size>3.5 0.18 0.01</size></box></geometry><material><ambient>0.92 0.92 0.88 1</ambient><diffuse>0.92 0.92 0.88 1</diffuse></material></visual>
+        <visual name="dash2"><pose>-42 0 0.02 0 0 0</pose><cast_shadows>false</cast_shadows><geometry><box><size>3.5 0.18 0.01</size></box></geometry><material><ambient>0.92 0.92 0.88 1</ambient><diffuse>0.92 0.92 0.88 1</diffuse></material></visual>
+        <visual name="dash3"><pose>-34 0 0.02 0 0 0</pose><cast_shadows>false</cast_shadows><geometry><box><size>3.5 0.18 0.01</size></box></geometry><material><ambient>0.92 0.92 0.88 1</ambient><diffuse>0.92 0.92 0.88 1</diffuse></material></visual>
+        <visual name="dash4"><pose>-26 0 0.02 0 0 0</pose><cast_shadows>false</cast_shadows><geometry><box><size>3.5 0.18 0.01</size></box></geometry><material><ambient>0.92 0.92 0.88 1</ambient><diffuse>0.92 0.92 0.88 1</diffuse></material></visual>
+        <visual name="dash5"><pose>-18 0 0.02 0 0 0</pose><cast_shadows>false</cast_shadows><geometry><box><size>3.5 0.18 0.01</size></box></geometry><material><ambient>0.92 0.92 0.88 1</ambient><diffuse>0.92 0.92 0.88 1</diffuse></material></visual>
+        <visual name="dash6"><pose>-10 0 0.02 0 0 0</pose><cast_shadows>false</cast_shadows><geometry><box><size>3.5 0.18 0.01</size></box></geometry><material><ambient>0.92 0.92 0.88 1</ambient><diffuse>0.92 0.92 0.88 1</diffuse></material></visual>
+        <visual name="dash7"><pose>-2 0 0.02 0 0 0</pose><cast_shadows>false</cast_shadows><geometry><box><size>3.5 0.18 0.01</size></box></geometry><material><ambient>0.92 0.92 0.88 1</ambient><diffuse>0.92 0.92 0.88 1</diffuse></material></visual>
+        <visual name="dash8"><pose>6 0 0.02 0 0 0</pose><cast_shadows>false</cast_shadows><geometry><box><size>3.5 0.18 0.01</size></box></geometry><material><ambient>0.92 0.92 0.88 1</ambient><diffuse>0.92 0.92 0.88 1</diffuse></material></visual>
+        <visual name="dash9"><pose>14 0 0.02 0 0 0</pose><cast_shadows>false</cast_shadows><geometry><box><size>3.5 0.18 0.01</size></box></geometry><material><ambient>0.92 0.92 0.88 1</ambient><diffuse>0.92 0.92 0.88 1</diffuse></material></visual>
+        <visual name="dash10"><pose>22 0 0.02 0 0 0</pose><cast_shadows>false</cast_shadows><geometry><box><size>3.5 0.18 0.01</size></box></geometry><material><ambient>0.92 0.92 0.88 1</ambient><diffuse>0.92 0.92 0.88 1</diffuse></material></visual>
+        <visual name="dash11"><pose>30 0 0.02 0 0 0</pose><cast_shadows>false</cast_shadows><geometry><box><size>3.5 0.18 0.01</size></box></geometry><material><ambient>0.92 0.92 0.88 1</ambient><diffuse>0.92 0.92 0.88 1</diffuse></material></visual>
+        <visual name="dash16"><pose>70 0 0.02 0 0 0</pose><cast_shadows>false</cast_shadows><geometry><box><size>3.5 0.18 0.01</size></box></geometry><material><ambient>0.92 0.92 0.88 1</ambient><diffuse>0.92 0.92 0.88 1</diffuse></material></visual>
+        <visual name="dash17"><pose>78 0 0.02 0 0 0</pose><cast_shadows>false</cast_shadows><geometry><box><size>3.5 0.18 0.01</size></box></geometry><material><ambient>0.92 0.92 0.88 1</ambient><diffuse>0.92 0.92 0.88 1</diffuse></material></visual>
+        <visual name="dash18"><pose>86 0 0.02 0 0 0</pose><cast_shadows>false</cast_shadows><geometry><box><size>3.5 0.18 0.01</size></box></geometry><material><ambient>0.92 0.92 0.88 1</ambient><diffuse>0.92 0.92 0.88 1</diffuse></material></visual>
+        <visual name="dash19"><pose>94 0 0.02 0 0 0</pose><cast_shadows>false</cast_shadows><geometry><box><size>3.5 0.18 0.01</size></box></geometry><material><ambient>0.92 0.92 0.88 1</ambient><diffuse>0.92 0.92 0.88 1</diffuse></material></visual>
+        <visual name="dash20"><pose>102 0 0.02 0 0 0</pose><cast_shadows>false</cast_shadows><geometry><box><size>3.5 0.18 0.01</size></box></geometry><material><ambient>0.92 0.92 0.88 1</ambient><diffuse>0.92 0.92 0.88 1</diffuse></material></visual>
+        <visual name="dash21"><pose>110 0 0.02 0 0 0</pose><cast_shadows>false</cast_shadows><geometry><box><size>3.5 0.18 0.01</size></box></geometry><material><ambient>0.92 0.92 0.88 1</ambient><diffuse>0.92 0.92 0.88 1</diffuse></material></visual>
+        <visual name="dash22"><pose>118 0 0.02 0 0 0</pose><cast_shadows>false</cast_shadows><geometry><box><size>3.5 0.18 0.01</size></box></geometry><material><ambient>0.92 0.92 0.88 1</ambient><diffuse>0.92 0.92 0.88 1</diffuse></material></visual>
+        <visual name="dash23"><pose>126 0 0.02 0 0 0</pose><cast_shadows>false</cast_shadows><geometry><box><size>3.5 0.18 0.01</size></box></geometry><material><ambient>0.92 0.92 0.88 1</ambient><diffuse>0.92 0.92 0.88 1</diffuse></material></visual>
+        <visual name="dash24"><pose>134 0 0.02 0 0 0</pose><cast_shadows>false</cast_shadows><geometry><box><size>3.5 0.18 0.01</size></box></geometry><material><ambient>0.92 0.92 0.88 1</ambient><diffuse>0.92 0.92 0.88 1</diffuse></material></visual>
+        <visual name="dash25"><pose>142 0 0.02 0 0 0</pose><cast_shadows>false</cast_shadows><geometry><box><size>3.5 0.18 0.01</size></box></geometry><material><ambient>0.92 0.92 0.88 1</ambient><diffuse>0.92 0.92 0.88 1</diffuse></material></visual>
+        <visual name="dash26"><pose>150 0 0.02 0 0 0</pose><cast_shadows>false</cast_shadows><geometry><box><size>3.5 0.18 0.01</size></box></geometry><material><ambient>0.92 0.92 0.88 1</ambient><diffuse>0.92 0.92 0.88 1</diffuse></material></visual>
+        <visual name="dash27"><pose>158 0 0.02 0 0 0</pose><cast_shadows>false</cast_shadows><geometry><box><size>3.5 0.18 0.01</size></box></geometry><material><ambient>0.92 0.92 0.88 1</ambient><diffuse>0.92 0.92 0.88 1</diffuse></material></visual>
+        <visual name="dash28"><pose>166 0 0.02 0 0 0</pose><cast_shadows>false</cast_shadows><geometry><box><size>3.5 0.18 0.01</size></box></geometry><material><ambient>0.92 0.92 0.88 1</ambient><diffuse>0.92 0.92 0.88 1</diffuse></material></visual>
+        <visual name="dash29"><pose>174 0 0.02 0 0 0</pose><cast_shadows>false</cast_shadows><geometry><box><size>3.5 0.18 0.01</size></box></geometry><material><ambient>0.92 0.92 0.88 1</ambient><diffuse>0.92 0.92 0.88 1</diffuse></material></visual>
+        <visual name="dash30"><pose>182 0 0.02 0 0 0</pose><cast_shadows>false</cast_shadows><geometry><box><size>3.5 0.18 0.01</size></box></geometry><material><ambient>0.92 0.92 0.88 1</ambient><diffuse>0.92 0.92 0.88 1</diffuse></material></visual>
+        <visual name="dash31"><pose>190 0 0.02 0 0 0</pose><cast_shadows>false</cast_shadows><geometry><box><size>3.5 0.18 0.01</size></box></geometry><material><ambient>0.92 0.92 0.88 1</ambient><diffuse>0.92 0.92 0.88 1</diffuse></material></visual>
+        <visual name="dash32"><pose>198 0 0.02 0 0 0</pose><cast_shadows>false</cast_shadows><geometry><box><size>3.5 0.18 0.01</size></box></geometry><material><ambient>0.92 0.92 0.88 1</ambient><diffuse>0.92 0.92 0.88 1</diffuse></material></visual>
+        <visual name="zebra0_0"><pose>34 -7 0.021 0 0 0</pose><cast_shadows>false</cast_shadows><geometry><box><size>2.5 0.8 0.01</size></box></geometry><material><ambient>0.92 0.92 0.88 1</ambient><diffuse>0.92 0.92 0.88 1</diffuse></material></visual>
+        <visual name="zebra0_1"><pose>34 -5 0.021 0 0 0</pose><cast_shadows>false</cast_shadows><geometry><box><size>2.5 0.8 0.01</size></box></geometry><material><ambient>0.92 0.92 0.88 1</ambient><diffuse>0.92 0.92 0.88 1</diffuse></material></visual>
+        <visual name="zebra0_2"><pose>34 -3 0.021 0 0 0</pose><cast_shadows>false</cast_shadows><geometry><box><size>2.5 0.8 0.01</size></box></geometry><material><ambient>0.92 0.92 0.88 1</ambient><diffuse>0.92 0.92 0.88 1</diffuse></material></visual>
+        <visual name="zebra0_3"><pose>34 -1 0.021 0 0 0</pose><cast_shadows>false</cast_shadows><geometry><box><size>2.5 0.8 0.01</size></box></geometry><material><ambient>0.92 0.92 0.88 1</ambient><diffuse>0.92 0.92 0.88 1</diffuse></material></visual>
+        <visual name="zebra0_4"><pose>34 1 0.021 0 0 0</pose><cast_shadows>false</cast_shadows><geometry><box><size>2.5 0.8 0.01</size></box></geometry><material><ambient>0.92 0.92 0.88 1</ambient><diffuse>0.92 0.92 0.88 1</diffuse></material></visual>
+        <visual name="zebra0_5"><pose>34 3 0.021 0 0 0</pose><cast_shadows>false</cast_shadows><geometry><box><size>2.5 0.8 0.01</size></box></geometry><material><ambient>0.92 0.92 0.88 1</ambient><diffuse>0.92 0.92 0.88 1</diffuse></material></visual>
+        <visual name="zebra0_6"><pose>34 5 0.021 0 0 0</pose><cast_shadows>false</cast_shadows><geometry><box><size>2.5 0.8 0.01</size></box></geometry><material><ambient>0.92 0.92 0.88 1</ambient><diffuse>0.92 0.92 0.88 1</diffuse></material></visual>
+        <visual name="zebra0_7"><pose>34 7 0.021 0 0 0</pose><cast_shadows>false</cast_shadows><geometry><box><size>2.5 0.8 0.01</size></box></geometry><material><ambient>0.92 0.92 0.88 1</ambient><diffuse>0.92 0.92 0.88 1</diffuse></material></visual>
+        <visual name="zebra1_0"><pose>46 -7 0.021 0 0 0</pose><cast_shadows>false</cast_shadows><geometry><box><size>2.5 0.8 0.01</size></box></geometry><material><ambient>0.92 0.92 0.88 1</ambient><diffuse>0.92 0.92 0.88 1</diffuse></material></visual>
+        <visual name="zebra1_1"><pose>46 -5 0.021 0 0 0</pose><cast_shadows>false</cast_shadows><geometry><box><size>2.5 0.8 0.01</size></box></geometry><material><ambient>0.92 0.92 0.88 1</ambient><diffuse>0.92 0.92 0.88 1</diffuse></material></visual>
+        <visual name="zebra1_2"><pose>46 -3 0.021 0 0 0</pose><cast_shadows>false</cast_shadows><geometry><box><size>2.5 0.8 0.01</size></box></geometry><material><ambient>0.92 0.92 0.88 1</ambient><diffuse>0.92 0.92 0.88 1</diffuse></material></visual>
+        <visual name="zebra1_3"><pose>46 -1 0.021 0 0 0</pose><cast_shadows>false</cast_shadows><geometry><box><size>2.5 0.8 0.01</size></box></geometry><material><ambient>0.92 0.92 0.88 1</ambient><diffuse>0.92 0.92 0.88 1</diffuse></material></visual>
+        <visual name="zebra1_4"><pose>46 1 0.021 0 0 0</pose><cast_shadows>false</cast_shadows><geometry><box><size>2.5 0.8 0.01</size></box></geometry><material><ambient>0.92 0.92 0.88 1</ambient><diffuse>0.92 0.92 0.88 1</diffuse></material></visual>
+        <visual name="zebra1_5"><pose>46 3 0.021 0 0 0</pose><cast_shadows>false</cast_shadows><geometry><box><size>2.5 0.8 0.01</size></box></geometry><material><ambient>0.92 0.92 0.88 1</ambient><diffuse>0.92 0.92 0.88 1</diffuse></material></visual>
+        <visual name="zebra1_6"><pose>46 5 0.021 0 0 0</pose><cast_shadows>false</cast_shadows><geometry><box><size>2.5 0.8 0.01</size></box></geometry><material><ambient>0.92 0.92 0.88 1</ambient><diffuse>0.92 0.92 0.88 1</diffuse></material></visual>
+        <visual name="zebra1_7"><pose>46 7 0.021 0 0 0</pose><cast_shadows>false</cast_shadows><geometry><box><size>2.5 0.8 0.01</size></box></geometry><material><ambient>0.92 0.92 0.88 1</ambient><diffuse>0.92 0.92 0.88 1</diffuse></material></visual>
+        <visual name="zebra2_0"><pose>50 -7 0.021 0 0 0</pose><cast_shadows>false</cast_shadows><geometry><box><size>2.5 0.8 0.01</size></box></geometry><material><ambient>0.92 0.92 0.88 1</ambient><diffuse>0.92 0.92 0.88 1</diffuse></material></visual>
+        <visual name="zebra2_1"><pose>50 -5 0.021 0 0 0</pose><cast_shadows>false</cast_shadows><geometry><box><size>2.5 0.8 0.01</size></box></geometry><material><ambient>0.92 0.92 0.88 1</ambient><diffuse>0.92 0.92 0.88 1</diffuse></material></visual>
+        <visual name="zebra2_2"><pose>50 -3 0.021 0 0 0</pose><cast_shadows>false</cast_shadows><geometry><box><size>2.5 0.8 0.01</size></box></geometry><material><ambient>0.92 0.92 0.88 1</ambient><diffuse>0.92 0.92 0.88 1</diffuse></material></visual>
+        <visual name="zebra2_3"><pose>50 -1 0.021 0 0 0</pose><cast_shadows>false</cast_shadows><geometry><box><size>2.5 0.8 0.01</size></box></geometry><material><ambient>0.92 0.92 0.88 1</ambient><diffuse>0.92 0.92 0.88 1</diffuse></material></visual>
+        <visual name="zebra2_4"><pose>50 1 0.021 0 0 0</pose><cast_shadows>false</cast_shadows><geometry><box><size>2.5 0.8 0.01</size></box></geometry><material><ambient>0.92 0.92 0.88 1</ambient><diffuse>0.92 0.92 0.88 1</diffuse></material></visual>
+        <visual name="zebra2_5"><pose>50 3 0.021 0 0 0</pose><cast_shadows>false</cast_shadows><geometry><box><size>2.5 0.8 0.01</size></box></geometry><material><ambient>0.92 0.92 0.88 1</ambient><diffuse>0.92 0.92 0.88 1</diffuse></material></visual>
+        <visual name="zebra2_6"><pose>50 5 0.021 0 0 0</pose><cast_shadows>false</cast_shadows><geometry><box><size>2.5 0.8 0.01</size></box></geometry><material><ambient>0.92 0.92 0.88 1</ambient><diffuse>0.92 0.92 0.88 1</diffuse></material></visual>
+        <visual name="zebra2_7"><pose>50 7 0.021 0 0 0</pose><cast_shadows>false</cast_shadows><geometry><box><size>2.5 0.8 0.01</size></box></geometry><material><ambient>0.92 0.92 0.88 1</ambient><diffuse>0.92 0.92 0.88 1</diffuse></material></visual>
+        <visual name="zebra3_0"><pose>62 -7 0.021 0 0 0</pose><cast_shadows>false</cast_shadows><geometry><box><size>2.5 0.8 0.01</size></box></geometry><material><ambient>0.92 0.92 0.88 1</ambient><diffuse>0.92 0.92 0.88 1</diffuse></material></visual>
+        <visual name="zebra3_1"><pose>62 -5 0.021 0 0 0</pose><cast_shadows>false</cast_shadows><geometry><box><size>2.5 0.8 0.01</size></box></geometry><material><ambient>0.92 0.92 0.88 1</ambient><diffuse>0.92 0.92 0.88 1</diffuse></material></visual>
+        <visual name="zebra3_2"><pose>62 -3 0.021 0 0 0</pose><cast_shadows>false</cast_shadows><geometry><box><size>2.5 0.8 0.01</size></box></geometry><material><ambient>0.92 0.92 0.88 1</ambient><diffuse>0.92 0.92 0.88 1</diffuse></material></visual>
+        <visual name="zebra3_3"><pose>62 -1 0.021 0 0 0</pose><cast_shadows>false</cast_shadows><geometry><box><size>2.5 0.8 0.01</size></box></geometry><material><ambient>0.92 0.92 0.88 1</ambient><diffuse>0.92 0.92 0.88 1</diffuse></material></visual>
+        <visual name="zebra3_4"><pose>62 1 0.021 0 0 0</pose><cast_shadows>false</cast_shadows><geometry><box><size>2.5 0.8 0.01</size></box></geometry><material><ambient>0.92 0.92 0.88 1</ambient><diffuse>0.92 0.92 0.88 1</diffuse></material></visual>
+        <visual name="zebra3_5"><pose>62 3 0.021 0 0 0</pose><cast_shadows>false</cast_shadows><geometry><box><size>2.5 0.8 0.01</size></box></geometry><material><ambient>0.92 0.92 0.88 1</ambient><diffuse>0.92 0.92 0.88 1</diffuse></material></visual>
+        <visual name="zebra3_6"><pose>62 5 0.021 0 0 0</pose><cast_shadows>false</cast_shadows><geometry><box><size>2.5 0.8 0.01</size></box></geometry><material><ambient>0.92 0.92 0.88 1</ambient><diffuse>0.92 0.92 0.88 1</diffuse></material></visual>
+        <visual name="zebra3_7"><pose>62 7 0.021 0 0 0</pose><cast_shadows>false</cast_shadows><geometry><box><size>2.5 0.8 0.01</size></box></geometry><material><ambient>0.92 0.92 0.88 1</ambient><diffuse>0.92 0.92 0.88 1</diffuse></material></visual>
+      </link>
+    </model>
+
+    <!-- Décor : modèles Gazebo Fuel d'OpenRobotics (CC0), froids en infrarouge. -->
+    <include><uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/House 1</uri><name>house_a</name><pose>2 26 0.0 0 0 0.0</pose><static>true</static></include>
+    <include><uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Post office</uri><name>post_office</name><pose>22 21 0.0 0 0 0.0</pose><static>true</static></include>
+    <include><uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Law Office</uri><name>law_office</name><pose>31 17 0.0 0 0 0.0</pose><static>true</static></include>
+    <include><uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Grocery Store</uri><name>grocery</name><pose>82 30 0.0 0 0 0.0</pose><static>true</static></include>
+    <include><uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Apartment</uri><name>apartment_a</name><pose>118 27 0.0 0 0 0.0</pose><static>true</static></include>
+    <include><uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/House 1</uri><name>house_b</name><pose>-28 26 0.0 0 0 0.0</pose><static>true</static></include>
+    <include><uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Radio Tower</uri><name>radio_tower</name><pose>112 58 0.0 0 0 0.0</pose><static>true</static></include>
+    <include><uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Post office</uri><name>post_office_b</name><pose>15 -18 0.0 0 0 3.14159</pose><static>true</static></include>
+    <include><uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Fast Food</uri><name>fast_food</name><pose>-18 -25 0.0 0 0 0.0</pose><static>true</static></include>
+    <include><uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/House 3</uri><name>house_c</name><pose>31 -18 0.0 0 0 0.0</pose><static>true</static></include>
+    <include><uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Apartment</uri><name>apartment_b</name><pose>78 -28 0.0 0 0 0.0</pose><static>true</static></include>
+    <include><uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/House 3</uri><name>house_d</name><pose>102 -18 0.0 0 0 0.0</pose><static>true</static></include>
+    <include><uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Apartment</uri><name>apartment_c</name><pose>140 -28 0.0 0 0 0.0</pose><static>true</static></include>
+    <include><uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/House 1</uri><name>house_e</name><pose>140 24 0.0 0 0 0.0</pose><static>true</static></include>
+    <include><uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/SUV</uri><name>parked_suv</name><pose>18 10.5 0.0 0 0 0.0</pose><static>true</static></include>
+    <include><uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Bus</uri><name>parked_bus</name><pose>90 -11 0.0 0 0 0.0</pose><static>true</static></include>
+    <include><uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Lamp Post</uri><name>lamp_n0</name><pose>-30 11 0.0 0 0 3.14159</pose><static>true</static></include>
+    <include><uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Lamp Post</uri><name>lamp_s0</name><pose>-20 -11 0.0 0 0 0.0</pose><static>true</static></include>
+    <include><uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Lamp Post</uri><name>lamp_n1</name><pose>-10 11 0.0 0 0 3.14159</pose><static>true</static></include>
+    <include><uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Lamp Post</uri><name>lamp_s1</name><pose>0 -11 0.0 0 0 0.0</pose><static>true</static></include>
+    <include><uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Lamp Post</uri><name>lamp_n2</name><pose>10 11 0.0 0 0 3.14159</pose><static>true</static></include>
+    <include><uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Lamp Post</uri><name>lamp_s2</name><pose>20 -11 0.0 0 0 0.0</pose><static>true</static></include>
+    <include><uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Lamp Post</uri><name>lamp_n3</name><pose>30 11 0.0 0 0 3.14159</pose><static>true</static></include>
+    <include><uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Lamp Post</uri><name>lamp_s3</name><pose>28 -11 0.0 0 0 0.0</pose><static>true</static></include>
+    <include><uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Lamp Post</uri><name>lamp_n5</name><pose>70 11 0.0 0 0 3.14159</pose><static>true</static></include>
+    <include><uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Lamp Post</uri><name>lamp_s5</name><pose>80 -11 0.0 0 0 0.0</pose><static>true</static></include>
+    <include><uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Lamp Post</uri><name>lamp_n6</name><pose>90 11 0.0 0 0 3.14159</pose><static>true</static></include>
+    <include><uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Lamp Post</uri><name>lamp_s6</name><pose>100 -11 0.0 0 0 0.0</pose><static>true</static></include>
+    <include><uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Lamp Post</uri><name>lamp_n7</name><pose>110 11 0.0 0 0 3.14159</pose><static>true</static></include>
+    <include><uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Lamp Post</uri><name>lamp_s7</name><pose>120 -11 0.0 0 0 0.0</pose><static>true</static></include>
+    <include><uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Lamp Post</uri><name>lamp_n8</name><pose>130 11 0.0 0 0 3.14159</pose><static>true</static></include>
+    <include><uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Lamp Post</uri><name>lamp_s8</name><pose>140 -11 0.0 0 0 0.0</pose><static>true</static></include>
+    <include><uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Oak tree</uri><name>tree0</name><pose>48 16 0.0 0 0 0.0</pose><static>true</static></include>
+    <include><uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Oak tree</uri><name>tree1</name><pose>48 30 0.0 0 0 0.0</pose><static>true</static></include>
+    <include><uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Oak tree</uri><name>tree2</name><pose>48 -16 0.0 0 0 0.0</pose><static>true</static></include>
+    <include><uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Oak tree</uri><name>tree3</name><pose>48 -32 0.0 0 0 0.0</pose><static>true</static></include>
+    <include><uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Oak tree</uri><name>tree4</name><pose>-8 15 0.0 0 0 0.0</pose><static>true</static></include>
+    <include><uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Oak tree</uri><name>tree5</name><pose>64 -16 0.0 0 0 0.0</pose><static>true</static></include>
+    <include><uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Oak tree</uri><name>tree6</name><pose>100 14 0.0 0 0 0.0</pose><static>true</static></include>
+
+    <!-- ===================== Porteur instrumenté ===================== -->
+    <model name="ego">
+      <pose>0 0 0 0 0 0</pose>
+      <link name="base_link">
+        <gravity>false</gravity>
+        <inertial><mass>500</mass><inertia><ixx>100</ixx><iyy>100</iyy><izz>100</izz></inertia></inertial>
+        <visual name="drone"><pose>0 0 0.7 0 0 0</pose><geometry><mesh><scale>6 6 6</scale><uri>https://fuel.gazebosim.org/1.0/openrobotics/models/x3%20uav/7/files/meshes/x3.dae</uri></mesh></geometry></visual>
+        <visual name="rotor0"><pose>0.78 -1.32 0.84 0 0 0</pose><geometry><mesh><scale>0.6 0.6 0.6</scale><uri>https://fuel.gazebosim.org/1.0/openrobotics/models/x3%20uav/7/files/meshes/propeller_ccw.dae</uri></mesh></geometry></visual>
+        <visual name="rotor1"><pose>-0.78 1.2 0.84 0 0 0</pose><geometry><mesh><scale>0.6 0.6 0.6</scale><uri>https://fuel.gazebosim.org/1.0/openrobotics/models/x3%20uav/7/files/meshes/propeller_ccw.dae</uri></mesh></geometry></visual>
+        <visual name="rotor2"><pose>0.78 1.32 0.84 0 0 0</pose><geometry><mesh><scale>0.6 0.6 0.6</scale><uri>https://fuel.gazebosim.org/1.0/openrobotics/models/x3%20uav/7/files/meshes/propeller_cw.dae</uri></mesh></geometry></visual>
+        <visual name="rotor3"><pose>-0.78 -1.2 0.84 0 0 0</pose><geometry><mesh><scale>0.6 0.6 0.6</scale><uri>https://fuel.gazebosim.org/1.0/openrobotics/models/x3%20uav/7/files/meshes/propeller_cw.dae</uri></mesh></geometry></visual>
+        <visual name="skid_l"><pose>0 0.55 0.05 0 1.5708 0</pose><geometry><cylinder><radius>0.04</radius><length>1.8</length></cylinder></geometry><material><ambient>0.08 0.08 0.09 1</ambient><diffuse>0.08 0.08 0.09 1</diffuse></material></visual>
+        <visual name="strut_l"><pose>0 0.55 0.3 0 0 0</pose><geometry><cylinder><radius>0.03</radius><length>0.5</length></cylinder></geometry><material><ambient>0.08 0.08 0.09 1</ambient><diffuse>0.08 0.08 0.09 1</diffuse></material></visual>
+        <visual name="skid_r"><pose>0 -0.55 0.05 0 1.5708 0</pose><geometry><cylinder><radius>0.04</radius><length>1.8</length></cylinder></geometry><material><ambient>0.08 0.08 0.09 1</ambient><diffuse>0.08 0.08 0.09 1</diffuse></material></visual>
+        <visual name="strut_r"><pose>0 -0.55 0.3 0 0 0</pose><geometry><cylinder><radius>0.03</radius><length>0.5</length></cylinder></geometry><material><ambient>0.08 0.08 0.09 1</ambient><diffuse>0.08 0.08 0.09 1</diffuse></material></visual>
+        <visual name="mast"><pose>0 0 1.45 0 0 0</pose><geometry><cylinder><radius>0.05</radius><length>0.75</length></cylinder></geometry><material><ambient>0.08 0.08 0.09 1</ambient><diffuse>0.08 0.08 0.09 1</diffuse></material></visual>
+        <visual name="lidar_body"><pose>0 0 1.88 0 0 0</pose><geometry><cylinder><radius>0.13</radius><length>0.12</length></cylinder></geometry><material><ambient>0.08 0.08 0.09 1</ambient><diffuse>0.08 0.08 0.09 1</diffuse></material></visual>
+        <visual name="lidar_ring"><pose>0 0 1.81 0 0 0</pose><geometry><cylinder><radius>0.14</radius><length>0.03</length></cylinder></geometry><material><ambient>0.95 0.45 0.05 1</ambient><diffuse>0.95 0.45 0.05 1</diffuse></material></visual>
+        <visual name="camera_arm"><pose>0.2 0 1.82 0 0 0</pose><geometry><box><size>0.4 0.06 0.04</size></box></geometry><material><ambient>0.08 0.08 0.09 1</ambient><diffuse>0.08 0.08 0.09 1</diffuse></material></visual>
+        <visual name="thermal_body"><pose>0.38 0 1.95 0 0 0</pose><geometry><box><size>0.18 0.16 0.08</size></box></geometry><material><ambient>0.08 0.08 0.09 1</ambient><diffuse>0.08 0.08 0.09 1</diffuse></material></visual>
+        <visual name="eo_body"><pose>0.38 0 2.08 0 0 0</pose><geometry><box><size>0.18 0.14 0.1</size></box></geometry><material><ambient>0.95 0.45 0.05 1</ambient><diffuse>0.95 0.45 0.05 1</diffuse></material></visual>
+        <visual name="radar_panel"><pose>1.07 0.05 0.95 0 0 0.03</pose><geometry><box><size>0.06 0.42 0.24</size></box></geometry><material><ambient>0.85 0.85 0.8 1</ambient><diffuse>0.85 0.85 0.8 1</diffuse></material></visual>
+        <visual name="radar_arm"><pose>0.8 0.05 0.9 0 0 0</pose><geometry><box><size>0.5 0.05 0.05</size></box></geometry><material><ambient>0.08 0.08 0.09 1</ambient><diffuse>0.08 0.08 0.09 1</diffuse></material></visual>
+
+        <sensor name="lidar" type="gpu_lidar">
+          <pose>0 0 2 0 0 0</pose>
+          <topic>lidar</topic>
+          <gz_frame_id>lidar_link</gz_frame_id>
+          <update_rate>10</update_rate>
+          <lidar>
+            <scan>
+              <horizontal><samples>1024</samples><resolution>1</resolution>
+                <min_angle>-3.14159</min_angle><max_angle>3.14159</max_angle></horizontal>
+              <vertical><samples>32</samples><resolution>1</resolution>
+                <min_angle>-0.40</min_angle><max_angle>0.26</max_angle></vertical>
+            </scan>
+            <range><min>0.5</min><max>120</max><resolution>0.01</resolution></range>
+            <noise><type>gaussian</type><mean>0</mean><stddev>0.02</stddev></noise>
+          </lidar>
+          <always_on>1</always_on>
+          <visualize>false</visualize>
+        </sensor>
+
+        <sensor name="thermal" type="thermal_camera">
+          <pose>0.5 0 2 0 0 0</pose>
+          <topic>thermal/image</topic>
+          <gz_frame_id>thermal_link</gz_frame_id>
+          <update_rate>25</update_rate>
+          <camera>
+            <horizontal_fov>1.2</horizontal_fov>
+            <image><width>640</width><height>512</height><format>L16</format></image>
+            <clip><near>0.5</near><far>300</far></clip>
+          </camera>
+          <always_on>1</always_on>
+        </sensor>
+
+        <sensor name="eo" type="camera">
+          <pose>0.5 0 2.1 0 0 0</pose>
+          <topic>eo/image</topic>
+          <gz_frame_id>eo_link</gz_frame_id>
+          <update_rate>15</update_rate>
+          <camera>
+            <horizontal_fov>1.2</horizontal_fov>
+            <image><width>1280</width><height>720</height><format>R8G8B8</format></image>
+            <clip><near>0.3</near><far>500</far></clip>
+          </camera>
+          <always_on>1</always_on>
+        </sensor>
+
+        <sensor name="imu" type="imu">
+          <topic>imu</topic>
+          <gz_frame_id>base_link</gz_frame_id>
+          <update_rate>200</update_rate>
+          <imu>
+            <angular_velocity>
+              <x><noise type="gaussian"><mean>0</mean><stddev>0.002</stddev></noise></x>
+              <y><noise type="gaussian"><mean>0</mean><stddev>0.002</stddev></noise></y>
+              <z><noise type="gaussian"><mean>0</mean><stddev>0.002</stddev></noise></z>
+            </angular_velocity>
+          </imu>
+          <always_on>1</always_on>
+        </sensor>
+      </link>
+      <!-- Caméra orientable : le lidar signale, elle se tourne pour confirmer. -->
+      <link name="turret_link">
+        <pose>0 0 2.35 0 0 0</pose>
+        <gravity>false</gravity>
+        <inertial><mass>1</mass><inertia><ixx>0.02</ixx><iyy>0.02</iyy><izz>0.02</izz></inertia></inertial>
+        <visual name="body"><geometry><box><size>0.22 0.18 0.14</size></box></geometry>
+          <material><ambient>0.95 0.45 0.05 1</ambient><diffuse>0.95 0.45 0.05 1</diffuse></material></visual>
+        <sensor name="ptz" type="camera">
+          <pose>0.15 0 0 0 0 0</pose>
+          <topic>turret/image</topic>
+          <update_rate>8</update_rate>
+          <camera>
+            <horizontal_fov>0.6</horizontal_fov>
+            <image><width>640</width><height>480</height><format>R8G8B8</format></image>
+            <clip><near>0.3</near><far>300</far></clip>
+          </camera>
+          <always_on>1</always_on>
+        </sensor>
+      </link>
+      <joint name="turret_joint" type="revolute">
+        <parent>base_link</parent>
+        <child>turret_link</child>
+        <axis><xyz>0 0 1</xyz><limit><lower>-3.14159</lower><upper>3.14159</upper></limit></axis>
+      </joint>
+      <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
+        <joint_name>turret_joint</joint_name>
+        <topic>turret/cmd_pan</topic>
+        <use_velocity_commands>true</use_velocity_commands>
+        <cmd_max>3.0</cmd_max>
+      </plugin>
+      <plugin filename="gz-sim-joint-state-publisher-system" name="gz::sim::systems::JointStatePublisher">
+        <joint_name>turret_joint</joint_name>
+        <topic>turret/joint_state</topic>
+      </plugin>
+      <plugin filename="gz-sim-velocity-control-system" name="gz::sim::systems::VelocityControl"/>
+      <plugin filename="gz-sim-odometry-publisher-system" name="gz::sim::systems::OdometryPublisher">
+        <odom_frame>odom</odom_frame>
+        <robot_base_frame>base_link</robot_base_frame>
+        <odom_publish_frequency>50</odom_publish_frequency>
+        <odom_topic>/ego/odom</odom_topic>
+        <tf_topic>/ego/tf</tf_topic>
+        <dimensions>3</dimensions>
+      </plugin>
+    </model>
+
+    <!-- ===================== Cibles chaudes ===================== -->
+    <model name="target_1">
+      <pose>40 10 0 0 0 -1.5708</pose>
+      <link name="link">
+        <gravity>false</gravity>
+        <inertial><mass>200</mass><inertia><ixx>50</ixx><iyy>50</iyy><izz>50</izz></inertia></inertial>
+        <visual name="v">
+          <pose>0 0 0 0 0 1.5708</pose>
+          <geometry><mesh><scale>0.0254 0.0254 0.0254</scale><uri>https://fuel.gazebosim.org/1.0/openrobotics/models/hatchback/3/files/meshes/hatchback.obj</uri></mesh></geometry>
+          <plugin filename="gz-sim-thermal-system" name="gz::sim::systems::Thermal">
+            <temperature>335</temperature>
+          </plugin>
+        </visual>
+      </link>
+      <plugin filename="gz-sim-velocity-control-system" name="gz::sim::systems::VelocityControl"/>
+      <!-- Vérité terrain nommée et horodatée pour radar_sim. -->
+      <plugin filename="gz-sim-pose-publisher-system" name="gz::sim::systems::PosePublisher">
+        <publish_link_pose>false</publish_link_pose>
+        <publish_model_pose>true</publish_model_pose>
+        <publish_nested_model_pose>true</publish_nested_model_pose>
+        <use_pose_vector_msg>true</use_pose_vector_msg>
+        <update_frequency>50</update_frequency>
+      </plugin>
+    </model>
+
+    <model name="target_2">
+      <pose>55 -12 0 0 0 1.5708</pose>
+      <link name="link">
+        <gravity>false</gravity>
+        <inertial><mass>200</mass><inertia><ixx>50</ixx><iyy>50</iyy><izz>50</izz></inertia></inertial>
+        <visual name="v">
+          <pose>0 0 0 0 0 -1.5708</pose>
+          <geometry><mesh><scale>1 1 1</scale><uri>https://fuel.gazebosim.org/1.0/openrobotics/models/pickup/4/files/meshes/pickup.dae</uri></mesh></geometry>
+          <plugin filename="gz-sim-thermal-system" name="gz::sim::systems::Thermal">
+            <temperature>345</temperature>
+          </plugin>
+        </visual>
+      </link>
+      <plugin filename="gz-sim-velocity-control-system" name="gz::sim::systems::VelocityControl"/>
+      <!-- Vérité terrain nommée et horodatée pour radar_sim. -->
+      <plugin filename="gz-sim-pose-publisher-system" name="gz::sim::systems::PosePublisher">
+        <publish_link_pose>false</publish_link_pose>
+        <publish_model_pose>true</publish_model_pose>
+        <publish_nested_model_pose>true</publish_nested_model_pose>
+        <use_pose_vector_msg>true</use_pose_vector_msg>
+        <update_frequency>50</update_frequency>
+      </plugin>
+    </model>
+
+    <model name="target_3">
+      <pose>75 6 0 0 0 3.1416</pose>
+      <link name="link">
+        <gravity>false</gravity>
+        <inertial><mass>200</mass><inertia><ixx>50</ixx><iyy>50</iyy><izz>50</izz></inertia></inertial>
+        <visual name="v">
+          <pose>0 0 0 0 0 1.5708</pose>
+          <geometry><mesh><scale>0.0254 0.0254 0.0254</scale><uri>https://fuel.gazebosim.org/1.0/openrobotics/models/hatchback%20blue/5/files/meshes/hatchback.obj</uri></mesh></geometry>
+          <plugin filename="gz-sim-thermal-system" name="gz::sim::systems::Thermal">
+            <temperature>325</temperature>
+          </plugin>
+        </visual>
+      </link>
+      <plugin filename="gz-sim-velocity-control-system" name="gz::sim::systems::VelocityControl"/>
+      <!-- Vérité terrain nommée et horodatée pour radar_sim. -->
+      <plugin filename="gz-sim-pose-publisher-system" name="gz::sim::systems::PosePublisher">
+        <publish_link_pose>false</publish_link_pose>
+        <publish_model_pose>true</publish_model_pose>
+        <publish_nested_model_pose>true</publish_nested_model_pose>
+        <use_pose_vector_msg>true</use_pose_vector_msg>
+        <update_frequency>50</update_frequency>
+      </plugin>
+    </model>
+    <!-- Réflecteur de calibration : petit, donc vu au même endroit par le lidar et le radar. -->
+    <model name="reflector">
+      <pose>14 0 1.2 0 0 -0.88</pose>
+      <link name="link">
+        <gravity>false</gravity>
+        <inertial><mass>5</mass><inertia><ixx>0.1</ixx><iyy>0.1</iyy><izz>0.1</izz></inertia></inertial>
+        <visual name="v">
+          <geometry><sphere><radius>0.25</radius></sphere></geometry>
+          <material><ambient>1 0.5 0 1</ambient><diffuse>1 0.5 0 1</diffuse></material>
+        </visual>
+      </link>
+      <plugin filename="gz-sim-velocity-control-system" name="gz::sim::systems::VelocityControl"/>
+      <plugin filename="gz-sim-pose-publisher-system" name="gz::sim::systems::PosePublisher">
+        <publish_link_pose>false</publish_link_pose>
+        <publish_model_pose>true</publish_model_pose>
+        <publish_nested_model_pose>true</publish_nested_model_pose>
+        <use_pose_vector_msg>true</use_pose_vector_msg>
+        <update_frequency>50</update_frequency>
+      </plugin>
+    </model>
+    <model name="reflector_2">
+      <pose>10 4 3.2 0 0 -0.88</pose>
+      <link name="link">
+        <gravity>false</gravity>
+        <inertial><mass>5</mass><inertia><ixx>0.1</ixx><iyy>0.1</iyy><izz>0.1</izz></inertia></inertial>
+        <visual name="v">
+          <geometry><sphere><radius>0.25</radius></sphere></geometry>
+          <material><ambient>1 0.5 0 1</ambient><diffuse>1 0.5 0 1</diffuse></material>
+        </visual>
+      </link>
+      <plugin filename="gz-sim-velocity-control-system" name="gz::sim::systems::VelocityControl"/>
+      <plugin filename="gz-sim-pose-publisher-system" name="gz::sim::systems::PosePublisher">
+        <publish_link_pose>false</publish_link_pose>
+        <publish_model_pose>true</publish_model_pose>
+        <publish_nested_model_pose>true</publish_nested_model_pose>
+        <use_pose_vector_msg>true</use_pose_vector_msg>
+        <update_frequency>50</update_frequency>
+      </plugin>
+    </model>
+    <model name="reflector_3">
+      <pose>19 -4 0.7 0 0 -0.88</pose>
+      <link name="link">
+        <gravity>false</gravity>
+        <inertial><mass>5</mass><inertia><ixx>0.1</ixx><iyy>0.1</iyy><izz>0.1</izz></inertia></inertial>
+        <visual name="v">
+          <geometry><sphere><radius>0.25</radius></sphere></geometry>
+          <material><ambient>1 0.5 0 1</ambient><diffuse>1 0.5 0 1</diffuse></material>
+        </visual>
+      </link>
+      <plugin filename="gz-sim-velocity-control-system" name="gz::sim::systems::VelocityControl"/>
+      <plugin filename="gz-sim-pose-publisher-system" name="gz::sim::systems::PosePublisher">
+        <publish_link_pose>false</publish_link_pose>
+        <publish_model_pose>true</publish_model_pose>
+        <publish_nested_model_pose>true</publish_nested_model_pose>
+        <use_pose_vector_msg>true</use_pose_vector_msg>
+        <update_frequency>50</update_frequency>
+      </plugin>
+    </model>
+  </world>
+</sdf>

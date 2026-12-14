@@ -42,6 +42,8 @@ set(CORE_SOURCES
   src/lidar/ground_segmenter.cpp
   src/lidar/euclidean_clusterer.cpp
   src/lidar/lidar_detector.cpp
+  src/lidar/free_space_map.cpp
+  src/lidar/sweep_motion.cpp
   src/thermal/threshold_backend.cpp
   src/thermal/hotspot_detector.cpp
   src/radar/radar_model.cpp
@@ -51,6 +53,8 @@ set(CORE_SOURCES
   src/tracking/assignment.cpp
   src/tracking/track_lifecycle.cpp
   src/tracking/multi_target_tracker.cpp
+  src/navigation/obstacle_avoider.cpp
+  src/navigation/attention.cpp
 )
 
 if(_use_cuda)
@@ -107,6 +111,7 @@ if(BUILD_TESTING)
     test/radar_test.cpp
     test/tracking_test.cpp
     test/scenario_test.cpp
+    test/navigation_test.cpp
   )
   target_include_directories(perception_core_tests PRIVATE tools)
   target_link_libraries(perception_core_tests PRIVATE perception_core GTest::gtest_main)

@@ -19,6 +19,7 @@ struct RadarParams {
   double ref_range{50.0};          ///< m
   double min_snr_db{10.0};         ///< seuil de détection (Pd = 0,5)
   double clutter_per_scan{2.0};    ///< nombre moyen de fausses alarmes par scan
+  double occlusion_loss_db{0.0};   ///< perte de SNR derrière un autre objet (0 : ignoré)
 };
 
 /// @brief SNR selon l'équation radar : décroissance en 1/R⁴, proportionnel à la SER.

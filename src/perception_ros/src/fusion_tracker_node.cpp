@@ -1,6 +1,8 @@
 /// @file fusion_tracker_node.cpp
 #include "perception_ros/fusion_tracker_node.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <rclcpp/create_timer.hpp>
 #include <rclcpp_components/register_node_macro.hpp>
@@ -24,29 +26,63 @@ FusionTrackerNode::FusionTrackerNode(const rclcpp::NodeOptions& options)
   tracks_publisher_ = create_publisher<perception_msgs::msg::TrackArray>("fusion/tracks", 10);
   markers_publisher_ = create_publisher<visualization_msgs::msg::MarkerArray>("fusion/markers", 10);
 
+  // Liste des capteurs fusionnés : permet de mesurer l'apport de chacun.
+  const auto sensors =
+      declare_parameter("sensors", std::vector<std::string>{"lidar", "radar", "thermal", "camera"});
+  const auto enabled = [&sensors](const char* name) {
+    return std::find(sensors.begin(), sensors.end(), name) != sensors.end();
+  };
+  use_lidar_ = enabled("lidar");
+  use_radar_ = enabled("radar");
+  use_thermal_ = enabled("thermal");
+  use_camera_ = enabled("camera");
   const auto qos = rclcpp::SensorDataQoS();
   lidar_subscription_ = create_subscription<LidarMsg>(
-      "lidar/detections", qos,
-      [this](LidarMsg::ConstSharedPtr m) { enqueue(toSeconds(m->header.stamp), m); });
+      "lidar/detections", qos, [this](LidarMsg::ConstSharedPtr m) { addLidar(m); });
   radar_subscription_ = create_subscription<RadarMsg>(
-      "radar/scan", qos,
-      [this](RadarMsg::ConstSharedPtr m) { enqueue(toSeconds(m->header.stamp), m); });
+      "radar/scan", qos, [this](RadarMsg::ConstSharedPtr m) { addRadar(m); });
+  camera_subscription_ = create_subscription<ThermalMsg>(
+      "turret/detections", qos, [this](ThermalMsg::ConstSharedPtr m) { addCamera(m); });
   thermal_subscription_ = create_subscription<ThermalMsg>(
-      "thermal/detections", qos,
-      [this](ThermalMsg::ConstSharedPtr m) { enqueue(toSeconds(m->header.stamp), m); });
+      "thermal/detections", qos, [this](ThermalMsg::ConstSharedPtr m) { addThermal(m); });
   // IMU supposée alignée sur base_link (sinon, la tourner avec son extrinsèque).
   imu_subscription_ = create_subscription<sensor_msgs::msg::Imu>(
-      "imu", qos,
-      [this](sensor_msgs::msg::Imu::ConstSharedPtr m) { ego_.addImu(toImuSample(*m)); });
+      "imu", qos, [this](sensor_msgs::msg::Imu::ConstSharedPtr m) { addImu(*m); });
   odom_subscription_ = create_subscription<nav_msgs::msg::Odometry>(
-      "ego/odom", 50, [this](nav_msgs::msg::Odometry::ConstSharedPtr m) {
-        const auto odom = toOdometrySample(*m);
-        ego_.addOdometry(odom.stamp, odom.world_T_base, odom.velocity_world);
-      });
+      "ego/odom", 50, [this](nav_msgs::msg::Odometry::ConstSharedPtr m) { addOdometry(*m); });
 
   const double rate = declare_parameter("publish_rate", 30.0);
-  timer_ = rclcpp::create_timer(this, get_clock(), rclcpp::Duration::from_seconds(1.0 / rate),
-                                [this] { step(); });
+  timer_ =
+      rclcpp::create_timer(this, get_clock(), rclcpp::Duration::from_seconds(1.0 / rate), [this] {
+        if (const auto msg = step(get_clock()->now().seconds())) {
+          tracks_publisher_->publish(*msg);
+          markers_publisher_->publish(
+              makeMarkers(tracker_.tracksAt(tracker_.lastStamp()), msg->header));
+        }
+      });
+}
+
+void FusionTrackerNode::addLidar(LidarMsg::ConstSharedPtr msg) {
+  if (use_lidar_) enqueue(toSeconds(msg->header.stamp), msg);
+}
+
+void FusionTrackerNode::addRadar(RadarMsg::ConstSharedPtr msg) {
+  if (use_radar_) enqueue(toSeconds(msg->header.stamp), msg);
+}
+
+void FusionTrackerNode::addThermal(ThermalMsg::ConstSharedPtr msg) {
+  if (use_thermal_) enqueue(toSeconds(msg->header.stamp), msg);
+}
+
+void FusionTrackerNode::addCamera(ThermalMsg::ConstSharedPtr msg) {
+  if (use_camera_) enqueue(toSeconds(msg->header.stamp), msg);
+}
+
+void FusionTrackerNode::addImu(const sensor_msgs::msg::Imu& msg) { ego_.addImu(toImuSample(msg)); }
+
+void FusionTrackerNode::addOdometry(const nav_msgs::msg::Odometry& msg) {
+  const auto odom = toOdometrySample(msg);
+  ego_.addOdometry(odom.stamp, odom.world_T_base, odom.velocity_world);
 }
 
 perception::tracking::TrackerParams FusionTrackerNode::loadTrackerParams() {
@@ -54,6 +90,12 @@ perception::tracking::TrackerParams FusionTrackerNode::loadTrackerParams() {
   p.accel_sigma_xy = declare_parameter("accel_noise_xy", p.accel_sigma_xy);
   p.accel_sigma_z = declare_parameter("accel_noise_z", p.accel_sigma_z);
   p.gate_probability = declare_parameter("gate_probability", p.gate_probability);
+  p.min_moving_hits = static_cast<int>(declare_parameter("min_moving_hits", p.min_moving_hits));
+  p.min_radial_speed = declare_parameter("min_radial_speed", p.min_radial_speed);
+  p.min_existence = declare_parameter("min_existence", p.min_existence);
+  p.min_moving_fraction = declare_parameter("min_moving_fraction", p.min_moving_fraction);
+  p.class_period_s = declare_parameter("class_period", p.class_period_s);
+  p.motion_timeout_s = declare_parameter("motion_timeout", p.motion_timeout_s);
   p.lifecycle.confirm_hits = static_cast<int>(declare_parameter("confirm_hits", 4));
   p.lifecycle.tentative_timeout_s =
       declare_parameter("tentative_timeout", p.lifecycle.tentative_timeout_s);
@@ -70,8 +112,8 @@ void FusionTrackerNode::enqueue(double stamp, Scan scan) {
   }
 }
 
-void FusionTrackerNode::step() {
-  for (auto& [stamp, scan] : reorder_.popReady(get_clock()->now().seconds())) {
+std::optional<perception_msgs::msg::TrackArray> FusionTrackerNode::step(double now) {
+  for (auto& [stamp, scan] : reorder_.popReady(now)) {
     const auto world_T_base = ego_.poseAt(stamp);
     const auto ego_velocity = ego_.velocityAt(stamp);
     if (!world_T_base || !ego_velocity) {
@@ -83,9 +125,17 @@ void FusionTrackerNode::step() {
     // Visiteur : chaque type de message a sa conversion en mesures monde.
     const auto measurements =
         std::visit([&](const auto& msg) { return toMeasurements(*msg, ctx); }, scan);
-    tracker_.processScan(stamp, measurements);
+    const auto coverage = coverageOf(scan, ctx);
+    tracker_.processScan(stamp, measurements, &coverage);
   }
-  publish();
+  // Pistes rapportées à l'instant de la dernière mesure traitée (pas d'extrapolation).
+  const double t = tracker_.lastStamp();
+  if (t <= 0) return std::nullopt;
+  perception_msgs::msg::TrackArray msg;
+  msg.header.stamp = toStamp(t);
+  msg.header.frame_id = world_frame_;
+  for (const auto& track : tracker_.tracksAt(t)) msg.tracks.push_back(toMsg(track, t));
+  return msg;
 }
 
 std::vector<Measurement> FusionTrackerNode::toMeasurements(const LidarMsg& msg,
@@ -102,6 +152,7 @@ std::vector<Measurement> FusionTrackerNode::toMeasurements(const LidarMsg& msg,
     perception::tracking::CartesianMeasurement m;
     m.position = world_T_frame * det.centroid;
     m.covariance = r * det.covariance * r.transpose() + floor;
+    m.moving_fraction = det.moving_fraction;
     out.push_back({ctx.stamp, kLidar, m});
   }
   return out;
@@ -139,23 +190,44 @@ std::vector<Measurement> FusionTrackerNode::toMeasurements(const ThermalMsg& msg
   for (const auto& d : msg.detections) {
     m.detection.azimuth = d.azimuth;
     m.detection.elevation = d.elevation;
-    out.push_back({ctx.stamp, kThermal, m});
+    const bool camera = msg.header.frame_id == "turret_base";
+    m.vehicle_score = camera ? d.vehicle_score : -1.0;
+    out.push_back({ctx.stamp, camera ? kCamera : kThermal, m});
   }
   return out;
 }
 
-void FusionTrackerNode::publish() {
-  // Pistes rapportées à l'instant de la dernière mesure traitée (pas d'extrapolation).
-  const double t = tracker_.lastStamp();
-  if (t <= 0) return;
-  const auto tracks = tracker_.tracksAt(t);
-
-  perception_msgs::msg::TrackArray msg;
-  msg.header.stamp = toStamp(t);
-  msg.header.frame_id = world_frame_;
-  for (const auto& track : tracks) msg.tracks.push_back(toMsg(track, t));
-  tracks_publisher_->publish(msg);
-  markers_publisher_->publish(makeMarkers(tracks, msg.header));
+perception::tracking::Coverage FusionTrackerNode::coverageOf(const Scan& scan,
+                                                             const ScanContext& ctx) {
+  // Champs et probabilités de détection supposés : à remplacer par des valeurs mesurées.
+  perception::tracking::Coverage c;
+  double range = 60.0, axis = 0.0, half_fov = M_PI;
+  if (std::holds_alternative<LidarMsg::ConstSharedPtr>(scan)) {
+    c.detection_probability = 0.7;
+    c.likelihood_ratio = 3.0;
+  } else if (std::holds_alternative<RadarMsg::ConstSharedPtr>(scan)) {
+    c.detection_probability = 0.6;
+    c.likelihood_ratio = 4.0;
+    range = 80.0;
+    half_fov = 0.9;
+  } else {
+    const auto& msg = *std::get<ThermalMsg::ConstSharedPtr>(scan);
+    const bool camera = msg.header.frame_id == "turret_base";
+    c.detection_probability = 0.5;
+    c.likelihood_ratio = camera ? 8.0 : 4.0;
+    c.classifies = camera;
+    c.vehicles_only = true;
+    axis = camera ? msg.boresight_azimuth : 0.0;
+    half_fov = camera ? 0.25 : 0.55;
+    range = camera ? 35.0 : 50.0;
+  }
+  const perception::Pose base_T_world = ctx.world_T_base.inverse();
+  c.sees = [=](const perception::Vec3& world) {
+    const perception::Vec3 p = base_T_world * world;
+    return p.head<2>().norm() < range &&
+           std::abs(std::remainder(std::atan2(p.y(), p.x()) - axis, 2.0 * M_PI)) < half_fov;
+  };
+  return c;
 }
 
 visualization_msgs::msg::MarkerArray FusionTrackerNode::makeMarkers(
@@ -196,7 +268,9 @@ visualization_msgs::msg::MarkerArray FusionTrackerNode::makeMarkers(
     label.scale.z = 1.0;
     label.color.r = label.color.g = label.color.b = 1.0f;
     char text[48];
-    std::snprintf(text, sizeof(text), "#%d  %.1f m/s", track.id, track.velocity().norm());
+    std::snprintf(text, sizeof(text), "#%d %s %.0f%% %.1f m/s", track.id,
+                  track.vehicle_probability > 0.5 ? "voiture" : "objet", 100.0 * track.existence,
+                  track.velocity().norm());
     label.text = text;
     markers.markers.push_back(label);
   }

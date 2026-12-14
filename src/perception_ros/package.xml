@@ -4,7 +4,7 @@
   <name>perception_ros</name>
   <version>0.1.0</version>
   <description>Nœuds ROS 2 (composants) : détection lidar/IR, radar simulé, fusion-pistage, calibration.</description>
-  <maintainer email="nThArOs@users.noreply.github.com">Léa Modesto</maintainer>
+  <maintainer email="lea.modesto@example.com">Léa Modesto</maintainer>
   <license>MIT</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
@@ -21,6 +21,9 @@
   <depend>tf2_msgs</depend>
   <depend>visualization_msgs</depend>
   <depend>message_filters</depend>
+  <depend>std_msgs</depend>
+  <depend>rosbag2_cpp</depend>
+  <depend>libopencv-dev</depend>
 
   <export>
     <build_type>ament_cmake</build_type>

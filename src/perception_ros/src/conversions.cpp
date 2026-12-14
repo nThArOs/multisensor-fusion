@@ -30,7 +30,7 @@ OdometrySample toOdometrySample(const nav_msgs::msg::Odometry& odom) {
       Eigen::Quaterniond(p.orientation.w, p.orientation.x, p.orientation.y, p.orientation.z)
           .normalized()
           .toRotationMatrix();
-  pose.translation() = {p.position.x, p.position.y, p.position.z};
+  pose.translation() = perception::Vec3(p.position.x, p.position.y, p.position.z);
   // La vitesse d'une odométrie ROS est exprimée dans le repère du porteur.
   const auto& v = odom.twist.twist.linear;
   return {toSeconds(odom.header.stamp), pose, pose.linear() * perception::Vec3(v.x, v.y, v.z)};
@@ -73,6 +73,7 @@ perception_msgs::msg::Detection3D toMsg(const perception::LidarDetection& d) {
   msg.size.z = d.size.z();
   Eigen::Map<Eigen::Matrix<double, 3, 3, Eigen::RowMajor>>(msg.covariance.data()) = d.covariance;
   msg.num_points = d.num_points;
+  msg.moving_fraction = d.moving_fraction;
   return msg;
 }
 
@@ -83,6 +84,7 @@ perception::LidarDetection fromMsg(const perception_msgs::msg::Detection3D& msg)
   d.covariance =
       Eigen::Map<const Eigen::Matrix<double, 3, 3, Eigen::RowMajor>>(msg.covariance.data());
   d.num_points = msg.num_points;
+  d.moving_fraction = msg.moving_fraction;
   return d;
 }
 
@@ -113,6 +115,8 @@ perception_msgs::msg::Track toMsg(const perception::tracking::Track& track, doub
   msg.velocity.z = track.x(5);
   Eigen::Map<Eigen::Matrix<double, 6, 6, Eigen::RowMajor>>(msg.covariance.data()) = track.P;
   msg.sensor_mask = track.sensor_mask;
+  msg.existence = static_cast<float>(track.existence);
+  msg.vehicle_probability = static_cast<float>(track.vehicle_probability);
   msg.hits = track.hits;
   msg.age_s = now - track.created;
   return msg;

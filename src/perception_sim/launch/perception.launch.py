@@ -5,8 +5,9 @@ from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
 from launch.conditions import IfCondition
-from launch.substitutions import LaunchConfiguration
+from launch.substitutions import LaunchConfiguration, PythonExpression
 from launch_ros.actions import ComposableNodeContainer, Node
+from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.descriptions import ComposableNode
 
 
@@ -35,7 +36,18 @@ def generate_launch_description():
         composable_node_descriptions=[
             comp("perception_ros::LidarDetectorNode", "lidar_detector"),
             comp("perception_ros::ThermalDetectorNode", "thermal_detector"),
-            comp("perception_ros::RadarSimNode", "radar_sim"),
+            ComposableNode(
+                package="perception_ros",
+                plugin="perception_ros::RadarSimNode",
+                name="radar_sim",
+                parameters=common + [{
+                    # Le décor urbain n'existe que dans les mondes dérivés de la ville.
+                    "static_echoes": ParameterValue(PythonExpression(
+                        ["'fusion' not in '", LaunchConfiguration("world", default="fusion_world.sdf"),
+                         "'"]), value_type=bool),
+                }],
+                extra_arguments=ipc,
+            ),
             comp("perception_ros::FusionTrackerNode", "fusion_tracker"),
         ],
         output="screen",
@@ -58,6 +70,18 @@ def generate_launch_description():
         condition=IfCondition(LaunchConfiguration("rviz")),
     )
 
+    autonomy = [
+        Node(
+            package="perception_ros",
+            executable=f"{name}_node",
+            name=name,
+            parameters=common,
+            output="screen",
+            condition=IfCondition(LaunchConfiguration("autonomous", default="false")),
+        )
+        for name in ("navigation", "attention")
+    ]
+
     return LaunchDescription(
         [
             DeclareLaunchArgument("calibrate", default_value="true"),
@@ -65,5 +89,6 @@ def generate_launch_description():
             container,
             calibration,
             rviz,
+            *autonomy,
         ]
     )

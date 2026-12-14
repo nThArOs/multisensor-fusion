@@ -4,7 +4,7 @@
   <name>perception_sim</name>
   <version>0.1.0</version>
   <description>Monde Gazebo Harmonic, pont ROS-Gazebo, configurations et launch de la démo de fusion.</description>
-  <maintainer email="nThArOs@users.noreply.github.com">Léa Modesto</maintainer>
+  <maintainer email="lea.modesto@example.com">Léa Modesto</maintainer>
   <license>MIT</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>

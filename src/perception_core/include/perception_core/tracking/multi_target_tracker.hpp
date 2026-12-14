@@ -2,6 +2,7 @@
 /// @brief Pisteur multi-cibles multi-capteurs (GNN + filtre de Kalman étendu).
 #pragma once
 
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -17,7 +18,31 @@ struct TrackerParams {
   double accel_sigma_z{0.2};         ///< m/s²
   double init_velocity_sigma{10.0};  ///< m/s, vitesse inconnue à l'initialisation
   double gate_probability{0.999};    ///< fenêtre de validation (χ²)
+  /// Détections radar "en mouvement" requises pour publier une piste (0 : pas de filtre).
+  /// Écarte le décor fixe, dont la vitesse radiale est nulle une fois le porteur compensé.
+  int min_moving_hits{0};
+  double min_existence{0.0};     ///< probabilité d'existence requise pour publier
+  double min_radial_speed{0.5};  ///< m/s, seuil de vitesse radiale compensée
+  /// Part de points lidar apparus en espace libre au-delà de laquelle l\'objet bouge.
+  double min_moving_fraction{0.7};
+  /// Une piste lente (< min_radial_speed) sans preuve de mouvement depuis ce délai n'est plus
+  /// publiée (0 : la preuve n'expire jamais). Contrepartie : une cible qui s'arrête disparaît.
+  double motion_timeout_s{0.0};
+  /// Délai minimal entre deux avis de la caméra comptés sur une piste, dans un sens comme dans
+  /// l'autre (0 : chaque image compte). Des images successives sont corrélées.
+  double class_period_s{0.0};
   LifecycleParams lifecycle;
+};
+
+/// Ce qu'un scan pouvait voir : ne pas détecter un objet visible est aussi une information.
+struct Coverage {
+  std::function<bool(const Vec3&)> sees;  ///< position monde dans le champ du capteur
+  double detection_probability{0.5};
+  double likelihood_ratio{4.0};  ///< P(détection | objet) / P(détection | fausse alarme)
+  bool classifies{false};        ///< le capteur distingue les véhicules
+  /// Le capteur ne signale que des véhicules (réseau) ou des objets chauds : son silence ne
+  /// compte contre l'existence qu'à hauteur de la probabilité que la piste soit un véhicule.
+  bool vehicles_only{false};
 };
 
 /// @brief Traite des scans asynchrones dans l'ordre chronologique.
@@ -32,7 +57,8 @@ class MultiTargetTracker {
                               std::shared_ptr<const MotionModel> motion_model = nullptr);
 
   /// @brief Traite un scan (mesures d'un même capteur au même instant).
-  void processScan(Time stamp, const std::vector<Measurement>& scan);
+  void processScan(Time stamp, const std::vector<Measurement>& scan,
+                   const Coverage* coverage = nullptr);
 
   /// @brief Pistes prédites à `t`, sans modifier l'état interne.
   std::vector<Track> tracksAt(Time t, bool confirmed_only = true) const;

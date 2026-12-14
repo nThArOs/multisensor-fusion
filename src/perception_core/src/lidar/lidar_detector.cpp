@@ -21,10 +21,14 @@ auto timed(double& elapsed_ms, Fn&& fn) {
 LidarDetector::LidarDetector(const LidarDetectorConfig& config)
     : preprocessor_(makePreprocessor(config.preprocess, config.backend)),
       ground_(config.ground),
-      clusterer_(config.cluster) {}
+      clusterer_(config.cluster) {
+  if (config.free_space) free_space_.emplace(*config.free_space);
+}
 
 std::vector<LidarDetection> LidarDetector::detect(const std::vector<PointXYZI>& cloud_sensor,
-                                                  const Pose& out_T_sensor) {
+                                                  const Pose& out_T_sensor,
+                                                  const std::optional<Pose>& world_T_out,
+                                                  Time stamp) {
   stats_ = {};
   stats_.input_points = cloud_sensor.size();
 
@@ -34,7 +38,17 @@ std::vector<LidarDetection> LidarDetector::detect(const std::vector<PointXYZI>& 
   stats_.voxels = voxels.size();
   stats_.ground_points = segmentation.num_ground;
 
-  return timed(stats_.clustering_ms, [&] { return clusterer_.cluster(segmentation.obstacles); });
+  return timed(stats_.clustering_ms, [&] {
+    if (!free_space_ || !world_T_out) return clusterer_.cluster(segmentation.obstacles);
+    free_space_->integrate(voxels, segmentation.obstacles, out_T_sensor.translation(), *world_T_out,
+                           stamp);
+    std::vector<Novelty> novelty;
+    novelty.reserve(segmentation.obstacles.size());
+    for (const auto& p : segmentation.obstacles) {
+      novelty.push_back(free_space_->judge(p, *world_T_out, stamp));
+    }
+    return clusterer_.cluster(segmentation.obstacles, &novelty);
+  });
 }
 
 }  // namespace perception::lidar

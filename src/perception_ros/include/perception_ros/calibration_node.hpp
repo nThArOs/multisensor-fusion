@@ -56,6 +56,7 @@ class CalibrationNode : public rclcpp::Node {
   std::string radar_frame_, camera_frame_, output_file_;
   std::size_t min_pairs_{50};
   perception::calib::ExtrinsicCalibratorOptions calibrator_options_;
+  double lidar_max_extent_{0.0};  ///< m, taille maximale d'un objet servant à calibrer (0 : tous)
   std::optional<perception::calib::ExtrinsicCalibrator> calibrator_;
 
   std::deque<std::pair<double, perception::Vec3>> isolated_lidar_targets_;

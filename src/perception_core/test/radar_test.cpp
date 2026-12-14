@@ -41,6 +41,35 @@ TEST(RadarSimulator, RespectsFieldOfViewAndRange) {
   EXPECT_NEAR(detections[0].range, 40.0, 1e-9);
 }
 
+TEST(RadarSimulator, NearerObjectHidesTheOneBehind) {
+  RadarParams params;
+  params.occlusion_loss_db = 60.0;
+  RadarSimulator sim(params);
+  std::vector<SimTarget> targets{{Vec3(20, 0, 0), Vec3::Zero(), 20.0, 2.0},
+                                 {Vec3(50, 0, 0), Vec3::Zero(), 20.0, 2.0},
+                                 {Vec3(50, 15, 0), Vec3::Zero(), 20.0, 2.0}};
+  const auto seen = sim.scan(Pose::Identity(), Vec3::Zero(), targets, false);
+  ASSERT_EQ(seen.size(), 2u);
+  EXPECT_NEAR(seen[0].range, 20.0, 1e-9);
+  EXPECT_GT(seen[1].azimuth, 0.2);
+}
+
+TEST(RadarSimulator, WallHidesWhatIsBehindIt) {
+  RadarParams params;
+  params.clutter_per_scan = 0;
+  RadarSimulator sim(params);
+  std::vector<float> scene(360, 1e9f);
+  for (int bin = 170; bin <= 190; ++bin) scene[bin] = 15.0f;  // mur à 15 m devant
+  sim.setSceneRange(scene);
+  const std::vector<SimTarget> targets{{Vec3(40, 0, 0), Vec3::Zero(), 20.0, 2.0},    // derrière
+                                       {Vec3(12, 0, 0), Vec3::Zero(), 20.0, 2.0},    // devant
+                                       {Vec3(30, 15, 0), Vec3::Zero(), 20.0, 2.0}};  // à côté
+  const auto seen = sim.scan(Pose::Identity(), Vec3::Zero(), targets, false);
+  ASSERT_EQ(seen.size(), 2u);
+  EXPECT_NEAR(seen[0].range, 12.0, 1e-9);
+  EXPECT_GT(seen[1].azimuth, 0.4);
+}
+
 TEST(RadarSimulator, GeneratesPoissonClutter) {
   RadarParams p;
   p.clutter_per_scan = 5;

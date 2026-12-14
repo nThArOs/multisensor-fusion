@@ -3,6 +3,9 @@
 # Le radar est volontairement décalé de son montage réel (voir perception.yaml,
 # radar_sim.true_mount_*) pour démontrer la calibration en ligne.
 sensors:
+  turret_base:
+    xyz: [0.0, 0.0, 2.35]
+    rpy: [0.0, 0.0, 0.0]
   lidar_link:   {xyz: [0.0, 0.0, 2.0],  rpy: [0.0, 0.0, 0.0]}
   thermal_link: {xyz: [0.5, 0.0, 2.0],  rpy: [0.0, 0.0, 0.0]}
   eo_link:      {xyz: [0.5, 0.0, 2.1],  rpy: [0.0, 0.0, 0.0]}

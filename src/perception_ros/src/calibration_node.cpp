@@ -7,6 +7,7 @@
 #include <functional>
 #include <rclcpp/create_timer.hpp>
 #include <rclcpp_components/register_node_macro.hpp>
+#include <utility>
 
 #include "perception_core/common/geometry.hpp"
 #include "perception_core/radar/radar_model.hpp"
@@ -35,6 +36,7 @@ CalibrationNode::CalibrationNode(const rclcpp::NodeOptions& options)
   min_pairs_ = static_cast<std::size_t>(declare_parameter("min_pairs", 50));
   calibrator_options_.gating_radius = declare_parameter("gating_radius", 3.0);
   calibrator_options_.inlier_threshold = declare_parameter("inlier_threshold", 0.5);
+  lidar_max_extent_ = declare_parameter("lidar_max_extent", lidar_max_extent_);
   const double max_interval = declare_parameter("sync_max_interval", 0.05);
 
   // Paires lidar / radar quasi simultanées pour la calibration spatiale.
@@ -43,7 +45,8 @@ CalibrationNode::CalibrationNode(const rclcpp::NodeOptions& options)
   SyncPolicy policy(30);
   policy.setMaxIntervalDuration(rclcpp::Duration::from_seconds(max_interval));
   synchronizer_ = std::make_shared<message_filters::Synchronizer<SyncPolicy>>(
-      policy, lidar_subscription_, radar_subscription_);
+      // const : sinon le constructeur variadique (F0, F1, F2) l'emporte sur celui à politique.
+      std::as_const(policy), lidar_subscription_, radar_subscription_);
   synchronizer_->registerCallback(std::bind(&CalibrationNode::onSynchronizedPair, this,
                                             std::placeholders::_1, std::placeholders::_2));
 
@@ -73,8 +76,17 @@ void CalibrationNode::onSynchronizedPair(const LidarMsg::ConstSharedPtr& lidar,
   for (const auto& d : radar->detections) {
     radar_points.push_back(perception::radar::toCartesian(fromMsg(d)));
   }
-  for (const auto& d : lidar->detections) lidar_points.push_back(fromMsg(d).centroid);
-  calibrator_->addScan(radar_points, lidar_points);
+  // Le lidar ne voit que les faces d'un grand objet : son centroïde n'est pas le point que mesure
+  // le radar. Seuls les objets compacts (réflecteur de calibration) servent à l'ajustement.
+  std::vector<perception::Vec3> compact_points;
+  for (const auto& d : lidar->detections) {
+    lidar_points.push_back(fromMsg(d).centroid);
+    const double extent = std::max({d.size.x, d.size.y, d.size.z});
+    if (lidar_max_extent_ <= 0.0 || extent <= lidar_max_extent_) {
+      compact_points.push_back(lidar_points.back());
+    }
+  }
+  calibrator_->addScan(radar_points, compact_points);
   last_lidar_targets_ = std::move(lidar_points);
 }
 

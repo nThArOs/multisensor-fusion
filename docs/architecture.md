@@ -14,10 +14,11 @@
 | `common` (`perception`) | Alias Eigen, conventions angulaires, données capteurs | `Pose`, `PointXYZI`, `RadarDetection`, `ComputeBackend` |
 | `sync` (`perception::sync`) | Synchronisation temporelle | `TimedBuffer<T>`, `PoseBuffer`, `ImuIntegrator`, `EgoMotion`, `ReorderBuffer<T>` |
 | `calibration` (`perception::calib`) | Caméra, recalage rigide, extrinsèques, décalage temporel | `PinholeCamera`, `fitRigidRansac`, `ExtrinsicCalibrator`, `estimateTimeOffset` |
-| `lidar` (`perception::lidar`) | Prétraitement, sol, clustering | `PointCloudPreprocessor`, `GroundSegmenter`, `EuclideanClusterer`, `LidarDetector` |
+| `lidar` (`perception::lidar`) | Prétraitement, sol, clustering, espace libre | `PointCloudPreprocessor`, `GroundSegmenter`, `EuclideanClusterer`, `FreeSpaceMap`, `SweepMotion`, `LidarDetector` |
 | `thermal` (`perception::thermal`) | Points chauds infrarouges | `ThresholdBackend`, `HotspotDetector` |
 | `radar` (`perception::radar`) | Modèle physique et simulateur | `RadarParams`, `idealMeasurement`, `RadarSimulator` |
 | `tracking` (`perception::tracking`) | Pistage multi-cibles | `MotionModel`, `MeasurementModel`, `TrackLifecycle`, `MultiTargetTracker` |
+| `navigation` (`perception::nav`) | Évitement réactif et choix du point à observer | `ObstacleAvoider`, `AttentionSelector` |
 | `gpu` (`perception::gpu`) | Backends CUDA | `isAvailable()`, `makeCudaPreprocessor()`, `DeviceBuffer<T>` |
 
 Dépendances, toujours vers le bas, sans cycle :
@@ -31,6 +32,7 @@ flowchart TD
   lidar --> common
   thermal --> calibration
   radar --> common
+  navigation --> common
   lidar -. fabrique .-> gpu
   thermal -. fabrique .-> gpu
   gpu --> lidar
@@ -62,7 +64,10 @@ sequenceDiagram
   participant R as radar_sim
   participant T as thermal_detector
   participant F as fusion_tracker
-  L->>F: Detection3DArray (stamp capteur)
+  participant A as attention
+  participant N as navigation
+  Note over L: carte d'espace libre (pose lue sur ego/odom)
+  L->>F: Detection3DArray (stamp capteur, moving_fraction)
   R->>F: RadarScan (stamp capteur)
   T->>F: BearingArray (stamp capteur)
   Note over F: ReorderBuffer : attente de latency_window
@@ -70,7 +75,14 @@ sequenceDiagram
   F->>F: Measurement (Visitor par type de message)
   F->>F: MultiTargetTracker.processScan(stamp, …)
   F-->>RViz: TrackArray + MarkerArray
+  L->>A: Detection3DArray
+  F->>A: TrackArray
+  A->>F: BearingArray (turret/detections)
+  F->>N: TrackArray
+  Note right of N: lit le nuage brut lidar/points
 ```
+
+`attention` et `navigation` ne sont lancés qu'avec `autonomous:=true`, hors du conteneur de composants. La tourelle n'est pas dans TF en dynamique : `attention` exprime ses directions dans le repère fixe `turret_base`, en ajoutant l'angle de pan interpolé à la date de l'image.
 
 ## Conventions de code
 

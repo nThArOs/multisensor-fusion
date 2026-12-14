@@ -4,6 +4,6 @@
 
 namespace perception_ros {
 
-enum SensorId : int { kLidar = 0, kRadar = 1, kThermal = 2 };
+enum SensorId : int { kLidar = 0, kRadar = 1, kThermal = 2, kCamera = 3 };
 
 }  // namespace perception_ros

@@ -23,7 +23,13 @@ struct Track {
   Time last_update{0};  ///< dernière mise à jour par une mesure
   TrackStatus status{TrackStatus::Tentative};
   int hits{0};
-  std::uint32_t sensor_mask{0};  ///< bit i : déjà mise à jour par le capteur i
+  int moving_hits{0};               ///< détections radar montrant un objet qui se déplace
+  double existence{0.5};            ///< probabilité que l'objet existe
+  double vehicle_probability{0.2};  ///< probabilité que ce soit un véhicule
+  std::uint32_t sensor_mask{0};     ///< bit i : déjà mise à jour par le capteur i
+  Time last_class_hit{-1e18};
+  Time last_class_miss{-1e18};
+  Time last_motion{-1e18};  ///< dernière mesure montrant un déplacement
 
   Vec3 position() const { return x.head<3>(); }
   Vec3 velocity() const { return x.tail<3>(); }

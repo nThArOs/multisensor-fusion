@@ -4,6 +4,7 @@
 
 #include <memory>
 #include <nav_msgs/msg/odometry.hpp>
+#include <optional>
 #include <rclcpp/rclcpp.hpp>
 #include <sensor_msgs/msg/imu.hpp>
 #include <variant>
@@ -29,12 +30,26 @@ namespace perception_ros {
 ///     propagée par l'IMU, ce qui compense le mouvement propre entre capteurs.
 class FusionTrackerNode : public rclcpp::Node {
  public:
-  explicit FusionTrackerNode(const rclcpp::NodeOptions& options);
-
- private:
   using LidarMsg = perception_msgs::msg::Detection3DArray;
   using RadarMsg = perception_msgs::msg::RadarScan;
   using ThermalMsg = perception_msgs::msg::BearingArray;
+
+  explicit FusionTrackerNode(const rclcpp::NodeOptions& options);
+
+  /// Entrées du nœud, aussi appelées directement par le rejeu hors ligne. Un capteur absent du
+  /// paramètre `sensors` est ignoré.
+  void addLidar(LidarMsg::ConstSharedPtr msg);
+  void addRadar(RadarMsg::ConstSharedPtr msg);
+  void addThermal(ThermalMsg::ConstSharedPtr msg);
+  void addCamera(ThermalMsg::ConstSharedPtr msg);
+  void addImu(const sensor_msgs::msg::Imu& msg);
+  void addOdometry(const nav_msgs::msg::Odometry& msg);
+  /// Traite les scans arrivés à échéance à l'instant `now`.
+  /// @return les pistes publiées, ou nullopt tant qu'aucun scan n'a été traité.
+  std::optional<perception_msgs::msg::TrackArray> step(double now);
+  StaticTfCache& extrinsics() { return *tf_; }
+
+ private:
   using Scan =
       std::variant<LidarMsg::ConstSharedPtr, RadarMsg::ConstSharedPtr, ThermalMsg::ConstSharedPtr>;
 
@@ -47,7 +62,6 @@ class FusionTrackerNode : public rclcpp::Node {
 
   perception::tracking::TrackerParams loadTrackerParams();
   void enqueue(double stamp, Scan scan);
-  void step();
 
   std::vector<perception::tracking::Measurement> toMeasurements(const LidarMsg& msg,
                                                                 const ScanContext& ctx);
@@ -56,12 +70,13 @@ class FusionTrackerNode : public rclcpp::Node {
   std::vector<perception::tracking::Measurement> toMeasurements(const ThermalMsg& msg,
                                                                 const ScanContext& ctx);
 
-  void publish();
+  perception::tracking::Coverage coverageOf(const Scan& scan, const ScanContext& ctx);
   visualization_msgs::msg::MarkerArray makeMarkers(
       const std::vector<perception::tracking::Track>& tracks,
       const std_msgs::msg::Header& header) const;
 
   std::string world_frame_;
+  bool use_lidar_{false}, use_radar_{false}, use_thermal_{false}, use_camera_{false};
   double lidar_min_sigma_{0.1};
   perception::sync::ReorderBuffer<Scan> reorder_;
   perception::sync::EgoMotion ego_;
@@ -73,6 +88,7 @@ class FusionTrackerNode : public rclcpp::Node {
   rclcpp::Subscription<LidarMsg>::SharedPtr lidar_subscription_;
   rclcpp::Subscription<RadarMsg>::SharedPtr radar_subscription_;
   rclcpp::Subscription<ThermalMsg>::SharedPtr thermal_subscription_;
+  rclcpp::Subscription<ThermalMsg>::SharedPtr camera_subscription_;
   rclcpp::Subscription<sensor_msgs::msg::Imu>::SharedPtr imu_subscription_;
   rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_subscription_;
   rclcpp::TimerBase::SharedPtr timer_;

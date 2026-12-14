@@ -26,6 +26,11 @@ class StaticTfCache {
   /// @return `base_T_frame`, ou nullopt si la TF n'est pas encore disponible.
   std::optional<perception::Pose> baseToFrame(const std::string& frame);
 
+  /// @brief Impose une extrinsèque (rejeu hors ligne : rien n'est lu sur /tf_static).
+  void set(const std::string& frame, const perception::Pose& base_T_frame) {
+    cache_.insert_or_assign(frame, base_T_frame);
+  }
+
   const std::string& baseFrame() const { return base_frame_; }
 
  private:

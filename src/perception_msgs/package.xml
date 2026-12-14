@@ -4,7 +4,7 @@
   <name>perception_msgs</name>
   <version>0.1.0</version>
   <description>Messages ROS 2 de la chaîne de fusion (radar, détections 3D, gisements, pistes).</description>
-  <maintainer email="nThArOs@users.noreply.github.com">Léa Modesto</maintainer>
+  <maintainer email="lea.modesto@example.com">Léa Modesto</maintainer>
   <license>MIT</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>

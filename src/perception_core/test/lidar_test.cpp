@@ -2,6 +2,8 @@
 /// @brief Tests de la chaîne lidar.
 #include <gtest/gtest.h>
 
+#include "perception_core/lidar/sweep_motion.hpp"
+
 #include <algorithm>
 #include <random>
 
@@ -106,9 +108,53 @@ TEST(GroundSegmenter, FindsHorizontalPlane) {
   EXPECT_GT(seg.num_ground, seg.obstacles.size());
 }
 
+TEST(EuclideanClusterer, CompletesTheLengthOfAVehicleSeenFromBehind) {
+  std::vector<PointXYZI> rear;
+  for (float y = -0.9F; y <= 0.91F; y += 0.1F) {
+    for (float z = 0.3F; z <= 1.3F; z += 0.25F) rear.push_back({20.0F, y, z, 1.0F});
+  }
+  ClusterParams params;
+  params.fit_box = true;
+  const auto detections = EuclideanClusterer(params).cluster(rear);
+  ASSERT_EQ(detections.size(), 1u);
+  // Face arrière à 20 m, longueur a priori 4,5 m : centre vers 22,25 m, incertain en x surtout.
+  EXPECT_NEAR(detections[0].centroid.x(), 22.25, 0.15);
+  EXPECT_NEAR(detections[0].centroid.y(), 0.0, 0.15);
+  EXPECT_GT(detections[0].covariance(0, 0), detections[0].covariance(1, 1) + 0.5);
+}
+
 TEST(EuclideanClusterer, RejectsTooSmallClusters) {
   const std::vector<PointXYZI> pts{{0, 0, 0, 1}, {0.1f, 0, 0, 1}};
   EXPECT_TRUE(EuclideanClusterer().cluster(pts).empty());
+}
+
+TEST(FreeSpaceMap, FlagsOnlyWhatAppearsWhereTheLidarSawThrough) {
+  FreeSpaceMap map;
+  const Vec3 sensor(0, 0, 2);
+  const Pose ego = Pose::Identity();
+  // Deux façades lointaines : les rayons qui les atteignent libèrent ce qu'ils traversent.
+  const PointXYZI far_ahead{30, 0, 0.5f, 0}, static_object{20, 8, 1.0f, 0};
+  for (int k = 0; k < 5; ++k) {
+    map.integrate({far_ahead, static_object}, {far_ahead, static_object}, sensor, ego, 0.1 * k);
+  }
+  const PointXYZI newcomer{20, 0, 1.0f, 0};
+  map.integrate({newcomer, static_object}, {newcomer, static_object}, sensor, ego, 0.5);
+  EXPECT_EQ(map.judge(newcomer, ego, 0.5), Novelty::Fresh);
+  EXPECT_EQ(map.judge(static_object, ego, 0.5), Novelty::Known);
+  // Restée en place plus longtemps que la fenêtre, elle n'est plus une preuve.
+  map.integrate({newcomer}, {newcomer}, sensor, ego, 3.0);
+  EXPECT_EQ(map.judge(newcomer, ego, 3.0), Novelty::Known);
+}
+
+TEST(FreeSpaceMap, RaysPassingAboveALowWallProveNothing) {
+  FreeSpaceMap map;
+  const Vec3 sensor(0, 0, 2);
+  const Pose ego = Pose::Identity();
+  const PointXYZI far_ahead{30, 0, 1.4f, 0};  // le rayon passe à 1,6 m puis 1,4 m
+  for (int k = 0; k < 5; ++k) map.integrate({far_ahead}, {far_ahead}, sensor, ego, 0.1 * k);
+  const PointXYZI wall{28, 0, 0.5f, 0};
+  map.integrate({wall}, {wall}, sensor, ego, 0.5);
+  EXPECT_EQ(map.judge(wall, ego, 0.5), Novelty::Unknown);
 }
 
 TEST(LidarDetector, DetectsTwoObjectsAboveGround) {
@@ -130,4 +176,23 @@ TEST(LidarDetector, DetectsTwoObjectsAboveGround) {
   const auto& stats = detector.lastStats();
   EXPECT_GT(stats.input_points, stats.voxels);
   EXPECT_GT(stats.ground_points, 0u);
+}
+
+TEST(SweepMotion, DeskewUndoesTheDistortionOfATurningCarrier) {
+  // Porteur qui tourne à 0,5 rad/s : 5 m d'écart possible à 100 m en un tour.
+  const auto pose = [](Time t) -> std::optional<Pose> {
+    Pose p = Pose::Identity();
+    p.linear() = Eigen::AngleAxisd(0.5 * t, Vec3::UnitZ()).toRotationMatrix();
+    return p;
+  };
+  const perception::lidar::SweepMotion motion(pose, 1.0, 0.1, Pose::Identity());
+  const Vec3 wall(-60.0, -20.0, 1.0);  // début du tour : le plus ancien
+  const Vec3 measured = motion.distort(wall);
+  EXPECT_GT((measured - wall).norm(), 1.0);
+  std::vector<PointXYZI> cloud{{static_cast<float>(measured.x()), static_cast<float>(measured.y()),
+                                static_cast<float>(measured.z()), 0.0f}};
+  motion.deskew(cloud);
+  // La correction est tabulée par secteurs de 10° : près d'un bord, l'écart d'un secteur reste.
+  EXPECT_NEAR(cloud[0].x, wall.x(), 0.1);
+  EXPECT_NEAR(cloud[0].y, wall.y(), 0.1);
 }

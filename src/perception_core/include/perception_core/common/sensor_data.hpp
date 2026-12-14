@@ -24,6 +24,8 @@ struct LidarDetection {
   Vec3 size{Vec3::Zero()};            ///< boîte englobante alignée sur les axes
   Mat3 covariance{Mat3::Identity()};  ///< incertitude sur le centroïde
   int num_points{0};
+  /// Part des points apparus dans de l'espace observé libre juste avant.
+  double moving_fraction{0};
 };
 
 /// Détection radar, repère du radar.

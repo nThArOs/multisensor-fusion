@@ -22,9 +22,12 @@ find_package(visualization_msgs REQUIRED)
 find_package(message_filters REQUIRED)
 find_package(perception_msgs REQUIRED)
 find_package(perception_core REQUIRED)
+find_package(std_msgs REQUIRED)
+find_package(OpenCV REQUIRED COMPONENTS core imgproc dnn)
+find_package(rosbag2_cpp REQUIRED)
 
 set(DEPS rclcpp rclcpp_components sensor_msgs nav_msgs geometry_msgs tf2 tf2_ros tf2_eigen
-  tf2_msgs visualization_msgs message_filters perception_msgs)
+  tf2_msgs visualization_msgs message_filters perception_msgs std_msgs)
 
 # Tous les nœuds sont des composants : on peut les lancer séparément ou les composer
 # dans un même process (communication intra-process, sans copie ni sérialisation).
@@ -37,11 +40,13 @@ add_library(perception_components SHARED
   src/fusion_tracker_node.cpp
   src/calibration_node.cpp
   src/scenario_driver_node.cpp
+  src/navigation_node.cpp
+  src/attention_node.cpp
 )
 target_include_directories(perception_components PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include>)
-target_link_libraries(perception_components perception_core::perception_core)
+target_link_libraries(perception_components perception_core::perception_core ${OpenCV_LIBS})
 ament_target_dependencies(perception_components ${DEPS})
 
 rclcpp_components_register_node(perception_components
@@ -56,6 +61,17 @@ rclcpp_components_register_node(perception_components
   PLUGIN "perception_ros::CalibrationNode" EXECUTABLE calibration_node)
 rclcpp_components_register_node(perception_components
   PLUGIN "perception_ros::ScenarioDriverNode" EXECUTABLE scenario_driver_node)
+
+rclcpp_components_register_node(perception_components
+  PLUGIN "perception_ros::NavigationNode" EXECUTABLE navigation_node)
+rclcpp_components_register_node(perception_components
+  PLUGIN "perception_ros::AttentionNode" EXECUTABLE attention_node)
+
+# Rejeu déterministe d'un bag à travers les deux nœuds, sans DDS ni minuterie (banc d'évaluation).
+add_executable(offline_replay src/offline_replay.cpp)
+target_link_libraries(offline_replay perception_components)
+ament_target_dependencies(offline_replay ${DEPS} rosbag2_cpp)
+install(TARGETS offline_replay DESTINATION lib/${PROJECT_NAME})
 
 install(TARGETS perception_components
   ARCHIVE DESTINATION lib LIBRARY DESTINATION lib RUNTIME DESTINATION bin)

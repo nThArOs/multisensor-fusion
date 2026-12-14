@@ -89,6 +89,115 @@ TEST(MultiTargetTracker, RadarWithoutRangeRate) {
   EXPECT_NEAR((tracks[0].position() - Vec3(30, 5, 0)).norm(), 0.0, 0.3);
 }
 
+TEST(MultiTargetTracker, PublishesOnlyMovingTracksWhenFiltering) {
+  TrackerParams params;
+  params.min_moving_hits = 3;
+  MultiTargetTracker tracker(params);
+  const Vec3 ego_velocity(2, 0, 0);  // le porteur avance : le décor fixe a du Doppler brut
+  for (int k = 0; k < 8; ++k) {
+    const double t = 0.1 * k;
+    Pose sensor = Pose::Identity();
+    sensor.translation() = ego_velocity * t;
+    std::vector<Measurement> scan;
+    for (const auto& [position, velocity] :
+         {std::pair<Vec3, Vec3>{Vec3(30, 10, 0), Vec3::Zero()},
+          std::pair<Vec3, Vec3>{Vec3(30 - 3 * t, -10, 0), Vec3(-3, 0, 0)}}) {
+      RadarMeasurement r;
+      r.sensor = {sensor, ego_velocity};
+      r.detection = radar::idealMeasurement(sensor, ego_velocity, position, velocity);
+      scan.push_back({t, 1, r});
+    }
+    tracker.processScan(t, scan);
+  }
+  EXPECT_EQ(tracker.tracks().size(), 2u);
+  const auto published = tracker.tracksAt(0.7);
+  ASSERT_EQ(published.size(), 1u);
+  EXPECT_LT(published[0].position().y(), 0.0);
+}
+
+TEST(MultiTargetTracker, ExistenceDropsWhenVisibleTrackIsMissed) {
+  MultiTargetTracker tracker;
+  Coverage coverage;
+  coverage.sees = [](const Vec3&) { return true; };
+  coverage.detection_probability = 0.8;
+  CartesianMeasurement c;
+  for (int k = 1; k <= 5; ++k) tracker.processScan(0.1 * k, {{0.1 * k, 0, c}}, &coverage);
+  const double seen = tracker.tracks().front().existence;
+  EXPECT_GT(seen, 0.9);
+  for (int k = 6; k <= 8; ++k) tracker.processScan(0.1 * k, {}, &coverage);
+  EXPECT_LT(tracker.tracks().front().existence, seen - 0.3);
+}
+
+TEST(MultiTargetTracker, FreeSpaceEvidenceProvesMotionWithoutDoppler) {
+  TrackerParams params;
+  params.min_moving_hits = 3;
+  MultiTargetTracker tracker(params);
+  for (int k = 0; k < 10; ++k) {
+    const double t = 0.1 * k;
+    CartesianMeasurement parked, mover;
+    parked.position = Vec3(30, 10, 0);
+    mover.position = Vec3(30 - 3 * t, -10, 0);
+    mover.moving_fraction = 0.9;
+    tracker.processScan(t, {{t, 0, parked}, {t, 0, mover}});
+  }
+  const auto published = tracker.tracksAt(0.9);
+  ASSERT_EQ(published.size(), 1u);
+  EXPECT_NEAR(published[0].position().y(), -10.0, 0.5);
+}
+
+TEST(MultiTargetTracker, MotionProofExpiresForTracksThatDoNotMove) {
+  TrackerParams params;
+  params.min_moving_hits = 3;
+  params.motion_timeout_s = 1.0;
+  MultiTargetTracker tracker(params);
+  for (int k = 0; k < 40; ++k) {
+    const double t = 0.1 * k;
+    CartesianMeasurement clutter, mover;
+    clutter.position = Vec3(30, 10, 0);
+    clutter.moving_fraction = k < 5 ? 0.9 : 0.0;  // preuve fortuite au début seulement
+    mover.position = Vec3(30 - 3 * t, -10, 0);
+    mover.moving_fraction = k < 5 ? 0.9 : 0.0;  // il continue d'avancer sans nouvelle preuve
+    tracker.processScan(t, {{t, 0, clutter}, {t, 0, mover}});
+  }
+  const auto published = tracker.tracksAt(3.9);
+  ASSERT_EQ(published.size(), 1u);
+  EXPECT_NEAR(published[0].position().y(), -10.0, 0.5);
+}
+
+TEST(MultiTargetTracker, CameraOpinionsAreSpacedInTime) {
+  CartesianMeasurement c;
+  c.position = Vec3(20, 0, 0);
+  TrackerParams params;
+  params.class_period_s = 1.0;
+  MultiTargetTracker spaced(params), every;
+  Coverage camera;
+  camera.sees = [](const Vec3&) { return true; };
+  camera.classifies = true;
+  for (auto* tracker : {&spaced, &every}) {
+    tracker->processScan(0.0, {{0.0, 0, c}});
+    for (int k = 1; k <= 5; ++k) tracker->processScan(0.1 * k, {}, &camera);
+  }
+  EXPECT_GT(spaced.tracks().front().vehicle_probability,
+            every.tracks().front().vehicle_probability);
+}
+
+TEST(MultiTargetTracker, VehicleOnlySensorDoesNotDiscreditOtherObjects) {
+  CartesianMeasurement c;
+  c.position = Vec3(20, 0, 0);
+  MultiTargetTracker tracker;
+  tracker.processScan(0.0, {{0.0, 0, c}});
+  Coverage camera;
+  camera.sees = [](const Vec3&) { return true; };
+  camera.detection_probability = 0.5;
+  camera.vehicles_only = true;
+  Coverage any = camera;
+  any.vehicles_only = false;
+  MultiTargetTracker other = tracker;
+  tracker.processScan(0.1, {}, &camera);
+  other.processScan(0.1, {}, &any);
+  EXPECT_GT(tracker.tracks().front().existence, other.tracks().front().existence);
+}
+
 TEST(MultiTargetTracker, BearingOnlyDoesNotCreateTracks) {
   MultiTargetTracker tracker;
   BearingMeasurement b;

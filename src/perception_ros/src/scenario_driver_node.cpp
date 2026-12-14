@@ -15,7 +15,10 @@ ScenarioDriverNode::ScenarioDriverNode(const rclcpp::NodeOptions& options)
   const auto amplitudes = declare_parameter("weave_amplitude", std::vector<double>{});
   const auto periods = declare_parameter("weave_period", std::vector<double>{});
 
+  // En mode autonome, le porteur est commandé par le nœud de navigation.
+  const bool autonomous = declare_parameter("autonomous", false);
   for (std::size_t i = 0; i < models.size(); ++i) {
+    if (autonomous && models[i] == "ego") continue;
     ModelCommand cmd;
     if (twists.size() >= 4 * (i + 1)) {
       cmd.base.linear.x = twists[4 * i];

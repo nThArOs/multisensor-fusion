@@ -4,7 +4,7 @@
   <name>perception_core</name>
   <version>0.1.0</version>
   <description>Bibliothèque C++17/CUDA de fusion multi-capteurs (synchro, calibration, détection, pistage), sans dépendance ROS.</description>
-  <maintainer email="nThArOs@users.noreply.github.com">Léa Modesto</maintainer>
+  <maintainer email="lea.modesto@example.com">Léa Modesto</maintainer>
   <license>MIT</license>
 
   <buildtool_depend>cmake</buildtool_depend>

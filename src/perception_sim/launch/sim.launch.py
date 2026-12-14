@@ -6,8 +6,9 @@ from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import LaunchConfiguration, PythonExpression
+from launch.substitutions import LaunchConfiguration, PathJoinSubstitution, PythonExpression
 from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
 
 
 def static_tfs(extrinsics_file):
@@ -35,7 +36,7 @@ def static_tfs(extrinsics_file):
 
 def generate_launch_description():
     pkg = get_package_share_directory("perception_sim")
-    world = os.path.join(pkg, "worlds", "fusion_world.sdf")
+    world = PathJoinSubstitution([pkg, "worlds", LaunchConfiguration("world")])
     bridge_cfg = os.path.join(pkg, "config", "bridge.yaml")
     params = os.path.join(pkg, "config", "perception.yaml")
     extrinsics = os.path.join(pkg, "config", "extrinsics.yaml")
@@ -64,13 +65,20 @@ def generate_launch_description():
         package="perception_ros",
         executable="scenario_driver_node",
         name="scenario_driver",
-        parameters=[params, {"use_sim_time": True}],
+        parameters=[params, {
+            "use_sim_time": True,
+            "autonomous": ParameterValue(LaunchConfiguration("autonomous"), value_type=bool),
+        }],
     )
 
     return LaunchDescription(
         [
             DeclareLaunchArgument("headless", default_value="false",
                                   description="Gazebo sans interface (rendu EGL, conteneur/CI)"),
+            DeclareLaunchArgument("world", default_value="fusion_world.sdf",
+                                  description="Fichier de worlds/ (ex. city_world.sdf)"),
+            DeclareLaunchArgument("autonomous", default_value="false",
+                                  description="Évitement et caméra orientable"),
             gazebo,
             bridge,
             driver,

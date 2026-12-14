@@ -91,3 +91,21 @@ sequenceDiagram
 - Les commentaires disent **pourquoi**, pas ce que le code dit déjà.
 - Repères nommés explicitement : `world_T_base` transforme un point de `base` vers `world`.
 - Unités SI dans les noms ou les commentaires (`_s`, `_m2`, `_db`, `rad`).
+
+## Drone d'inspection
+
+```
+lidar ─┐                       ┌─> LocalPlanner ──> cmd_vel ──> px4_bridge ──> PX4 (offboard)
+radar ─┴─> VoxelMap (odom) ────┤        ^                                         │
+                               │   MissionManager (orbites)                       │
+IR ──> HotspotDetector ──> AnomalyMapper (raycast dans la carte) ──> rapport     │
+                                                                                  │
+EgoMotion <── drone/odom (ENU/FLU) <── px4_bridge <── VehicleOdometry (NED/FRD) <─┘
+```
+
+- `mapping`, `planning` et `inspection` sont dans `perception_core` : pas de ROS, testés
+  unitairement et en boucle fermée (`inspection_flight_test`).
+- `drone_inspection` ne fait que de l'adaptation : conventions de repères PX4, QoS
+  « best effort », extrinsèques lues une fois dans TF, horodatage capteur -> pose (EgoMotion).
+- Les conventions NED/FRD <-> ENU/FLU sont centralisées dans `common/frames.hpp`
+  (testées dans `frames_test`).

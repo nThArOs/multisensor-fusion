@@ -1,0 +1,52 @@
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+Visualization Manager:
+  Global Options:
+    Fixed Frame: odom
+    Frame Rate: 30
+  Displays:
+    - Class: rviz_default_plugins/Grid
+      Name: Grid
+      Cell Size: 1
+      Plane Cell Count: 60
+    - Class: rviz_default_plugins/TF
+      Name: TF
+      Marker Scale: 0.6
+    - Class: rviz_default_plugins/PointCloud2
+      Name: Carte 3D
+      Topic: {Value: /inspection/map}
+      Style: Boxes
+      Size (m): 0.25
+      Color Transformer: AxisColor
+      Axis: Z
+    - Class: rviz_default_plugins/PointCloud2
+      Name: Lidar
+      Topic: {Value: /drone/lidar/points, Reliability Policy: Best Effort}
+      Style: Points
+      Size (Pixels): 2
+      Color Transformer: FlatColor
+      Color: 255; 255; 255
+    - Class: rviz_default_plugins/PointCloud2
+      Name: Radar
+      Topic: {Value: /drone/radar/points, Reliability Policy: Best Effort}
+      Style: Spheres
+      Size (m): 0.3
+      Color Transformer: FlatColor
+      Color: 0; 200; 255
+    - Class: rviz_default_plugins/MarkerArray
+      Name: Mission et défauts
+      Topic: {Value: /inspection/markers}
+    - Class: rviz_default_plugins/Image
+      Name: Infrarouge
+      Topic: {Value: /drone/thermal/image, Reliability Policy: Best Effort}
+    - Class: rviz_default_plugins/Image
+      Name: Visible
+      Topic: {Value: /drone/camera/image, Reliability Policy: Best Effort}
+  Views:
+    Current:
+      Class: rviz_default_plugins/Orbit
+      Distance: 45
+      Focal Point: {X: 15, Y: 0, Z: 3}
+      Pitch: 0.7
+      Yaw: 3.6

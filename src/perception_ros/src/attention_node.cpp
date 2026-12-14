@@ -19,6 +19,7 @@
 #include "perception_msgs/msg/detection3_d_array.hpp"
 #include "perception_msgs/msg/track_array.hpp"
 #include "perception_ros/conversions.hpp"
+#include "perception_ros/yolox_model.hpp"
 
 namespace perception_ros {
 namespace {
@@ -36,8 +37,8 @@ struct Box {
   float score;
 };
 
-/// Sortie YOLOX brute : (dx, dy, log w, log h, objet, 80 classes) par cellule.
-std::vector<Box> detect(cv::dnn::Net& net, const cv::Mat& bgr, float min_score) {
+/// Sortie YOLOX brute : (dx, dy, log w, log h, objet, `classes` scores) par cellule.
+std::vector<Box> detect(cv::dnn::Net& net, const cv::Mat& bgr, float min_score, int classes) {
   const float r = std::min(kInput / float(bgr.rows), kInput / float(bgr.cols));
   cv::Mat small, input(kInput, kInput, CV_8UC3, cv::Scalar(114, 114, 114));
   cv::resize(bgr, small, cv::Size(), r, r);
@@ -47,30 +48,28 @@ std::vector<Box> detect(cv::dnn::Net& net, const cv::Mat& bgr, float min_score) 
 
   std::vector<cv::Rect> rects;
   std::vector<float> scores;
-  std::vector<int> classes;
+  std::vector<int> labels;
   const float* row = out.ptr<float>();
   for (const int stride : {8, 16, 32}) {
     for (int gy = 0; gy < kInput / stride; ++gy) {
-      for (int gx = 0; gx < kInput / stride; ++gx, row += 85) {
-        const float* best = std::max_element(row + 5, row + 85);
+      for (int gx = 0; gx < kInput / stride; ++gx, row += 5 + classes) {
+        const float* best = std::max_element(row + 5, row + 5 + classes);
         const float score = row[4] * *best;
         if (score < min_score) continue;
         const float cx = (row[0] + gx) * stride / r, cy = (row[1] + gy) * stride / r;
         const float w = std::exp(row[2]) * stride / r, h = std::exp(row[3]) * stride / r;
         rects.emplace_back(int(cx - w / 2), int(cy - h / 2), int(w), int(h));
         scores.push_back(score);
-        classes.push_back(int(best - row) - 5);
+        labels.push_back(int(best - row) - 5);
       }
     }
   }
   std::vector<int> keep;
   cv::dnn::NMSBoxes(rects, scores, min_score, 0.45f, keep);
   std::vector<Box> boxes;
-  for (const int i : keep) boxes.push_back({rects[i], classes[i], scores[i]});
+  for (const int i : keep) boxes.push_back({rects[i], labels[i], scores[i]});
   return boxes;
 }
-
-bool isVehicle(int cls) { return cls == 2 || cls == 5 || cls == 7; }  // COCO : car, bus, truck
 
 }  // namespace
 
@@ -78,10 +77,21 @@ class AttentionNode : public rclcpp::Node {
  public:
   explicit AttentionNode(const rclcpp::NodeOptions& options) : Node("attention", options) {
     const auto model = declare_parameter("model_path", std::string("/opt/msf_ai/yolox_nano.onnx"));
+    // Une passe à blanc donne la forme de sortie : un modèle inadapté est refusé ici, au lieu
+    // d'être décodé de travers à chaque image.
     try {
-      net_ = cv::dnn::readNetFromONNX(model);
+      auto net = cv::dnn::readNetFromONNX(model);
+      const int size[] = {1, 3, kInput, kInput};
+      net.setInput(cv::Mat(4, size, CV_32F, cv::Scalar(0)));
+      const cv::Mat out = net.forward();
+      const std::vector<int> shape(out.size.p, out.size.p + out.dims);
+      vehicle_ = vehicleClasses(yoloxClasses(shape, kInput), readClassNames(model));
+      net_ = net;
     } catch (const cv::Exception&) {
       RCLCPP_ERROR(get_logger(), "Modèle introuvable ou illisible : %s", model.c_str());
+    } catch (const std::runtime_error& e) {
+      RCLCPP_ERROR(get_logger(), "Modèle refusé (%s), caméra inactive : %s", model.c_str(),
+                   e.what());
     }
     min_score_ = static_cast<float>(declare_parameter("min_score", 0.25));
 
@@ -160,7 +170,7 @@ class AttentionNode : public rclcpp::Node {
                       msg.step);
     cv::Mat bgr;
     cv::cvtColor(rgb, bgr, cv::COLOR_RGB2BGR);
-    const auto boxes = detect(net_, bgr, min_score_);
+    const auto boxes = detect(net_, bgr, min_score_, static_cast<int>(vehicle_.size()));
     // La tourelle bouge : on prend son angle à l'instant de la prise de vue, pas le dernier reçu.
     const double stamp = toSeconds(msg.header.stamp);
     double angle = angle_;
@@ -181,7 +191,7 @@ class AttentionNode : public rclcpp::Node {
     const double bearing = target_ ? bearingTo(target_->position) : 0.0;
     const bool aimed = target_ && std::abs(std::remainder(bearing - angle, 2 * M_PI)) < kAimed;
     for (const auto& b : boxes) {
-      const bool vehicle = isVehicle(b.cls);
+      const bool vehicle = vehicle_[b.cls];
       cv::rectangle(bgr, b.rect, vehicle ? cv::Scalar(0, 255, 0) : cv::Scalar(0, 200, 255), 2);
       char text[32];
       std::snprintf(text, sizeof(text), "%s %.0f%%", vehicle ? "voiture" : "autre",
@@ -256,6 +266,7 @@ class AttentionNode : public rclcpp::Node {
   }
 
   cv::dnn::Net net_;
+  std::vector<bool> vehicle_;  ///< par classe du modèle
   perception::sync::TimedBuffer<double> angles_{5.0};
   rclcpp::Publisher<perception_msgs::msg::BearingArray>::SharedPtr sightings_;
   float min_score_{0.25f};

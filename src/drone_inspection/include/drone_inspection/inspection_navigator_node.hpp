@@ -17,6 +17,7 @@
 #include "perception_core/mapping/voxel_map.hpp"
 #include "perception_core/planning/local_planner.hpp"
 #include "perception_core/planning/mission.hpp"
+#include "perception_core/planning/sensor_watchdog.hpp"
 #include "perception_core/sync/ego_motion.hpp"
 #include "perception_msgs/msg/bearing_array.hpp"
 
@@ -28,6 +29,7 @@ namespace drone_inspection {
 ///    l'aide de la pose du drone à son horodatage (EgoMotion) ;
 ///  - mission d'orbites autour de l'ouvrage + planificateur local -> consignes de vitesse ;
 ///  - détections IR -> géolocalisation des défauts par lancer de rayon dans la carte ;
+///  - odométrie ou lidar périmés -> vitesse nulle, puis atterrissage si cela persiste ;
 ///  - fin de mission -> atterrissage et rapport d'inspection (YAML).
 class InspectionNavigatorNode : public rclcpp::Node {
  public:
@@ -41,6 +43,7 @@ class InspectionNavigatorNode : public rclcpp::Node {
   void onControlTimer();
   void publishVisualization();
   void finishMission();
+  void publishVelocity(const perception::Vec3& velocity);
 
   /// Pose monde du capteur `frame` à l'instant `stamp`.
   std::optional<perception::Pose> sensorPose(const std::string& frame, double stamp);
@@ -52,6 +55,9 @@ class InspectionNavigatorNode : public rclcpp::Node {
   std::vector<double> altitudes_;
   int points_per_orbit_{8};
   double hold_s_{1.0};
+  double waypoint_timeout_s_{60.0};
+
+  perception::planning::SensorWatchdog watchdog_;
 
   perception::sync::EgoMotion ego_{0.3};
   std::optional<perception::Vec3> position_, velocity_;

@@ -31,4 +31,22 @@ std::optional<Vec3> EgoMotion::velocityAt(Time t) const {
   return std::nullopt;
 }
 
+std::optional<Vec3> EgoMotion::angularVelocityAt(Time t) const {
+  if (auto w = imu_.angularVelocityAt(t)) return w;
+  const auto* last = imu_.latest();
+  if (last && canExtrapolate(last->first, t)) return last->second;
+  return std::nullopt;
+}
+
+std::optional<Vec3> EgoMotion::sensorVelocityAt(Time t, const Pose& base_T_sensor) const {
+  auto velocity = velocityAt(t);
+  if (!velocity) return std::nullopt;
+  const auto rate = angularVelocityAt(t);
+  const auto world_T_base = poseAt(t);
+  if (rate && world_T_base) {
+    *velocity += world_T_base->linear() * rate->cross(base_T_sensor.translation());
+  }
+  return velocity;
+}
+
 }  // namespace perception::sync

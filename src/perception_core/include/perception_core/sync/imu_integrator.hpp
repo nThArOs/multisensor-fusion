@@ -19,6 +19,7 @@ class ImuIntegrator {
 
   void push(const ImuSample& sample) { buffer_.push(sample.stamp, sample.angular_velocity); }
   bool empty() const { return buffer_.empty(); }
+  const TimedBuffer<Vec3>::Entry* latest() const { return buffer_.latest(); }
 
   /// @brief Vitesse angulaire interpolée à `t`.
   std::optional<Vec3> angularVelocityAt(Time t) const;

@@ -7,6 +7,7 @@
 #include <nav_msgs/msg/odometry.hpp>
 #include <optional>
 #include <rclcpp/rclcpp.hpp>
+#include <sensor_msgs/msg/imu.hpp>
 #include <sensor_msgs/msg/point_cloud2.hpp>
 #include <tf2_msgs/msg/tf_message.hpp>
 
@@ -55,6 +56,7 @@ class RadarSimNode : public rclcpp::Node {
   rclcpp::Publisher<perception_msgs::msg::RadarScan>::SharedPtr publisher_;
   rclcpp::Subscription<tf2_msgs::msg::TFMessage>::SharedPtr truth_subscription_;
   rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_subscription_;
+  rclcpp::Subscription<sensor_msgs::msg::Imu>::SharedPtr imu_subscription_;
   rclcpp::Subscription<sensor_msgs::msg::PointCloud2>::SharedPtr cloud_subscription_;
   rclcpp::TimerBase::SharedPtr timer_;
 };

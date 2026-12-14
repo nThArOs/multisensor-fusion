@@ -60,6 +60,11 @@ RadarSimNode::RadarSimNode(const rclcpp::NodeOptions& options) : Node("radar_sim
         last_odom_ = odom.stamp;
       });
 
+  // La rotation du porteur, à travers le bras de levier, contribue à la vitesse radiale mesurée.
+  imu_subscription_ = create_subscription<sensor_msgs::msg::Imu>(
+      "imu", rclcpp::SensorDataQoS(),
+      [this](sensor_msgs::msg::Imu::ConstSharedPtr msg) { ego_.addImu(toImuSample(*msg)); });
+
   if (declare_parameter("scene_occlusion", true)) {
     cloud_subscription_ = create_subscription<sensor_msgs::msg::PointCloud2>(
         "lidar/points", rclcpp::SensorDataQoS(),
@@ -138,9 +143,10 @@ void RadarSimNode::onTimer() {
   // Instant de mesure : le plus récent couvert à la fois par la vérité et l'odométrie.
   const double t = std::min(last_truth_, last_odom_);
   const auto world_T_base = ego_.poseAt(t);
-  const auto ego_velocity = ego_.velocityAt(t);
   const auto base_T_radar = radarMount();
-  if (t <= 0 || !world_T_base || !ego_velocity || !base_T_radar) return;
+  if (t <= 0 || !world_T_base || !base_T_radar) return;
+  const auto radar_velocity = ego_.sensorVelocityAt(t, *base_T_radar);
+  if (!radar_velocity) return;
 
   std::vector<perception::radar::SimTarget> targets = static_echoes_;
   for (const auto& [name, s] : targets_) {
@@ -157,7 +163,7 @@ void RadarSimNode::onTimer() {
   out.sigma_azimuth = p.sigma_azimuth;
   out.sigma_elevation = p.sigma_elevation;
   out.sigma_range_rate = p.sigma_range_rate;
-  for (const auto& d : simulator_->scan(*world_T_base * *base_T_radar, *ego_velocity, targets)) {
+  for (const auto& d : simulator_->scan(*world_T_base * *base_T_radar, *radar_velocity, targets)) {
     out.detections.push_back(toMsg(d));
   }
   publisher_->publish(out);

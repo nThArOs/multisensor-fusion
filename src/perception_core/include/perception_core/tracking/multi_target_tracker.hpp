@@ -2,6 +2,7 @@
 /// @brief Pisteur multi-cibles multi-capteurs (GNN + filtre de Kalman étendu).
 #pragma once
 
+#include <cstddef>
 #include <functional>
 #include <memory>
 #include <vector>
@@ -31,6 +32,14 @@ struct TrackerParams {
   /// Délai minimal entre deux avis de la caméra comptés sur une piste, dans un sens comme dans
   /// l'autre (0 : chaque image compte). Des images successives sont corrélées.
   double class_period_s{0.0};
+  /// Plafonds qui bornent le coût (la mémoire et le temps de calcul restent finis face à un
+  /// capteur saturé). Délestage : au-delà de `max_measurements`, seules les premières mesures du
+  /// scan sont traitées (à l'appelant de mettre les plus importantes en tête) ; au-delà de
+  /// `max_tracks`, on garde les pistes confirmées d'abord, puis les plus probables, puis les plus
+  /// récemment mises à jour. Les défauts laissent de la marge au-dessus des pics des rejeux de
+  /// référence (environ 400 pistes et 200 mesures par scan) : ils ne délestent qu'en cas anormal.
+  std::size_t max_tracks{1024};
+  std::size_t max_measurements{512};
   LifecycleParams lifecycle;
 };
 
@@ -56,15 +65,26 @@ class MultiTargetTracker {
   explicit MultiTargetTracker(const TrackerParams& params = {},
                               std::shared_ptr<const MotionModel> motion_model = nullptr);
 
-  /// @brief Traite un scan (mesures d'un même capteur au même instant).
+  /// @brief Traite un scan (mesures d'un même capteur au même instant). Un scan antérieur de
+  ///        plus d'une seconde au dernier traité signale un recul d'horloge : les pistes sont
+  ///        abandonnées.
   void processScan(Time stamp, const std::vector<Measurement>& scan,
                    const Coverage* coverage = nullptr);
+
+  /// @brief Supprime les pistes périmées à `now`, même si aucun scan n'arrive plus.
+  void prune(Time now);
+
+  /// @brief Oublie toutes les pistes (recul d'horloge). Les identifiants ne sont pas réutilisés.
+  void reset();
 
   /// @brief Pistes prédites à `t`, sans modifier l'état interne.
   std::vector<Track> tracksAt(Time t, bool confirmed_only = true) const;
 
   const std::vector<Track>& tracks() const { return tracks_; }
   Time lastStamp() const { return last_stamp_; }
+  const TrackerParams& params() const { return params_; }
+  std::size_t shedMeasurements() const { return shed_measurements_; }
+  std::size_t shedTracks() const { return shed_tracks_; }
 
  private:
   void predictTo(Track& track, Time t) const;
@@ -76,6 +96,8 @@ class MultiTargetTracker {
   std::vector<Track> tracks_;
   int next_id_{1};
   Time last_stamp_{0};
+  std::size_t shed_measurements_{0};
+  std::size_t shed_tracks_{0};
 };
 
 }  // namespace perception::tracking

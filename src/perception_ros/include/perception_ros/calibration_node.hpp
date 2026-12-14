@@ -7,6 +7,8 @@
 #include <message_filters/synchronizer.h>
 
 #include <deque>
+#include <filesystem>
+#include <fstream>
 #include <memory>
 #include <optional>
 #include <rclcpp/rclcpp.hpp>
@@ -19,6 +21,14 @@
 #include "perception_ros/static_tf_cache.hpp"
 
 namespace perception_ros {
+
+/// @brief Ouvre un fichier en écriture en créant son dossier (hors Docker, /tmp/results n'existe
+///        pas). Le flux renvoyé est en erreur si l'écriture est impossible.
+inline std::ofstream openWithParents(const std::string& path) {
+  std::error_code ignored;  // l'échec se voit à l'état du flux
+  std::filesystem::create_directories(std::filesystem::path(path).parent_path(), ignored);
+  return std::ofstream(path);
+}
 
 /// @brief Estime et contrôle les extrinsèques pendant que la scène tourne.
 ///

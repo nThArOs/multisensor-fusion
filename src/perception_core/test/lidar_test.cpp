@@ -9,6 +9,7 @@
 
 #include "perception_core/gpu/cuda_backends.hpp"
 #include "perception_core/gpu/device.hpp"
+#include "perception_core/gpu/fallback.hpp"
 #include "perception_core/lidar/cpu_preprocessor.hpp"
 #include "perception_core/lidar/lidar_detector.hpp"
 
@@ -100,6 +101,40 @@ TEST(CudaPreprocessor, MatchesCpu) {
   EXPECT_GT(matching, static_cast<std::size_t>(0.99 * a.size()));
 }
 
+namespace {
+
+/// Backend « GPU » qui lève à chaque appel, comme le ferait une erreur CUDA.
+struct BrokenPreprocessor final : PointCloudPreprocessor {
+  std::vector<PointXYZI> process(const std::vector<PointXYZI>&, const Pose&) override {
+    throw std::runtime_error("cudaErrorLaunchFailure");
+  }
+  std::string backend() const override { return "cuda"; }
+};
+struct BrokenThreshold final : thermal::ThresholdBackend {
+  float apply(const float*, int, float, float, std::uint8_t*) override { throw std::bad_alloc(); }
+  std::string name() const override { return "cuda"; }
+};
+
+}  // namespace
+
+TEST(GpuFallback, RuntimeErrorSwitchesToCpuForGood) {
+  PreprocessParams params;
+  gpu::FallbackPreprocessor pre(std::make_unique<BrokenPreprocessor>(),
+                                std::make_unique<CpuPreprocessor>(params));
+  EXPECT_EQ(pre.backend(), "cuda");
+  const auto expected = CpuPreprocessor(params).process(syntheticScene(), baseTlidar());
+  EXPECT_EQ(pre.process(syntheticScene(), baseTlidar()).size(), expected.size());
+  EXPECT_EQ(pre.backend(), gpu::kFallbackBackendName);
+  EXPECT_EQ(pre.process(syntheticScene(), baseTlidar()).size(), expected.size());
+
+  gpu::FallbackThreshold threshold(std::make_unique<BrokenThreshold>(),
+                                   std::make_unique<thermal::CpuThresholdBackend>());
+  const std::vector<float> image{0, 0, 10, 10};
+  std::vector<std::uint8_t> mask(image.size());
+  EXPECT_NEAR(threshold.apply(image.data(), 4, 0.5f, 0.0f, mask.data()), 7.5f, 1e-5);
+  EXPECT_EQ(threshold.name(), gpu::kFallbackBackendName);
+}
+
 TEST(GroundSegmenter, FindsHorizontalPlane) {
   CpuPreprocessor pre(PreprocessParams{});
   const auto seg = GroundSegmenter().segment(pre.process(syntheticScene(), baseTlidar()));
@@ -155,6 +190,49 @@ TEST(FreeSpaceMap, RaysPassingAboveALowWallProveNothing) {
   const PointXYZI wall{28, 0, 0.5f, 0};
   map.integrate({wall}, {wall}, sensor, ego, 0.5);
   EXPECT_EQ(map.judge(wall, ego, 0.5), Novelty::Unknown);
+}
+
+TEST(FreeSpaceMap, FollowsTheCarrierFarFromItsStartingPoint) {
+  FreeSpaceParams params;
+  params.half_size_m = 50.0;
+  FreeSpaceMap map(params);
+  const Vec3 sensor(0, 0, 2);
+  const PointXYZI far_ahead{30, 0, 0.5f, 0}, newcomer{20, 0, 1.0f, 0};
+  Pose ego = Pose::Identity();
+  map.integrate({far_ahead}, {far_ahead}, sensor, ego, 0.0);
+  // Le porteur parcourt 500 m, puis observe une zone libre où un objet apparaît.
+  double t = 0.0;
+  for (int k = 1; k <= 100; ++k) {
+    ego.translation() = Vec3(5.0 * k, -3.0 * k, 0);
+    map.integrate({far_ahead}, {far_ahead}, sensor, ego, t = 0.1 * k);
+  }
+  for (int k = 0; k < 5; ++k) {
+    map.integrate({far_ahead}, {far_ahead}, sensor, ego, t += 0.1);
+  }
+  map.integrate({newcomer}, {newcomer}, sensor, ego, t += 0.1);
+  EXPECT_EQ(map.judge(newcomer, ego, t), Novelty::Fresh);
+
+  // Simulation relancée : la carte repart de zéro au lieu de tout juger nouveau.
+  map.integrate({newcomer}, {newcomer}, sensor, ego, 1.0);
+  EXPECT_EQ(map.judge(newcomer, ego, 1.0), Novelty::Known);
+}
+
+TEST(FreeSpaceMap, ForgetsCellsThatLeftTheWindow) {
+  FreeSpaceParams params;
+  params.half_size_m = 50.0;
+  FreeSpaceMap map(params);
+  const Vec3 sensor(0, 0, 2);
+  const PointXYZI far_ahead{30, 0, 0.5f, 0};
+  Pose ego = Pose::Identity();
+  for (int k = 0; k < 5; ++k) map.integrate({far_ahead}, {far_ahead}, sensor, ego, 0.1 * k);
+  // Aller-retour d'un côté complet : la place des cellules a été réutilisée puis rendue.
+  ego.translation() = Vec3(100, 0, 0);
+  map.integrate({}, {}, sensor, ego, 0.6);
+  ego.translation() = Vec3::Zero();
+  map.integrate({}, {}, sensor, ego, 0.7);
+  const PointXYZI newcomer{20, 0, 1.0f, 0};
+  map.integrate({newcomer}, {newcomer}, sensor, ego, 0.8);
+  EXPECT_EQ(map.judge(newcomer, ego, 0.8), Novelty::Known);
 }
 
 TEST(LidarDetector, DetectsTwoObjectsAboveGround) {

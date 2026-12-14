@@ -6,6 +6,7 @@
 #include <rclcpp_components/register_node_macro.hpp>
 
 #include "perception_core/common/frames.hpp"
+#include "perception_core/inspection/px4_odometry.hpp"
 
 namespace drone_inspection {
 
@@ -19,6 +20,9 @@ Px4BridgeNode::Px4BridgeNode(const rclcpp::NodeOptions& options) : Node("px4_bri
   auto_arm_ = declare_parameter("auto_arm", true);
   command_timeout_s_ = declare_parameter("command_timeout", 0.5);
   const double rate = declare_parameter("setpoint_rate", 20.0);
+  const double ack_timeout = declare_parameter("command_ack_timeout", 1.0);
+  const int attempts = static_cast<int>(declare_parameter("command_max_attempts", 10));
+  offboard_cmd_ = arm_cmd_ = land_cmd_ = perception::planning::CommandRetry(ack_timeout, attempts);
 
   // PX4 publie en « best effort » : les abonnés doivent être compatibles.
   const auto px4_qos = rclcpp::QoS(rclcpp::KeepLast(5)).best_effort().durability_volatile();
@@ -35,6 +39,9 @@ Px4BridgeNode::Px4BridgeNode(const rclcpp::NodeOptions& options) : Node("px4_bri
   odom_sub_ = create_subscription<px4_msgs::msg::VehicleOdometry>(
       declare_parameter("vehicle_odometry_topic", "/fmu/out/vehicle_odometry"), px4_qos,
       [this](px4_msgs::msg::VehicleOdometry::ConstSharedPtr msg) { onOdometry(*msg); });
+  ack_sub_ = create_subscription<px4_msgs::msg::VehicleCommandAck>(
+      declare_parameter("vehicle_command_ack_topic", "/fmu/out/vehicle_command_ack"), px4_qos,
+      [this](px4_msgs::msg::VehicleCommandAck::ConstSharedPtr msg) { onCommandAck(*msg); });
   cmd_vel_sub_ = create_subscription<geometry_msgs::msg::TwistStamped>(
       "drone/cmd_vel", 10, [this](geometry_msgs::msg::TwistStamped::ConstSharedPtr msg) {
         last_cmd_ = *msg;
@@ -49,8 +56,7 @@ Px4BridgeNode::Px4BridgeNode(const rclcpp::NodeOptions& options) : Node("px4_bri
       "drone/land", 10, [this](std_msgs::msg::Empty::ConstSharedPtr) {
         if (!land_requested_) {
           RCLCPP_INFO(get_logger(), "Atterrissage demandé");
-          sendVehicleCommand(VehicleCommand::VEHICLE_CMD_NAV_LAND);
-          land_requested_ = true;
+          land_requested_ = true;  // envoyé, et renvoyé si besoin, par onTimer
         }
       });
 
@@ -62,16 +68,17 @@ uint64_t Px4BridgeNode::px4Timestamp() const {
 }
 
 void Px4BridgeNode::onOdometry(const px4_msgs::msg::VehicleOdometry& msg) {
-  // PX4 : position et vitesse en NED, attitude q (w, x, y, z) de FRD vers NED.
-  const perception::Vec3 p_enu =
-      frames::nedToEnu(perception::Vec3(msg.position[0], msg.position[1], msg.position[2]));
-  const perception::Vec3 v_enu =
-      frames::nedToEnu(perception::Vec3(msg.velocity[0], msg.velocity[1], msg.velocity[2]));
-  const Eigen::Quaterniond q_ned_frd(msg.q[0], msg.q[1], msg.q[2], msg.q[3]);
-  const perception::Mat3 r_enu_flu = frames::enuFluFromNedFrd(q_ned_frd.normalized());
-  const Eigen::Quaterniond q(r_enu_flu);
-  const perception::Vec3 w_flu = frames::frdToFlu(
-      perception::Vec3(msg.angular_velocity[0], msg.angular_velocity[1], msg.angular_velocity[2]));
+  const auto state = perception::inspection::px4OdometryToEnu(msg);
+  if (!state) {
+    // Rien n'est publié : le navigateur le voit comme une perte d'odométrie.
+    RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 2000,
+                         "Odométrie PX4 refusée (pose_frame=%u, velocity_frame=%u ou NaN)",
+                         msg.pose_frame, msg.velocity_frame);
+    return;
+  }
+  const perception::Vec3& p_enu = state->position;
+  const Eigen::Quaterniond& q = state->world_q_base;
+  const perception::Vec3& w_flu = state->angular_velocity_body;
 
   nav_msgs::msg::Odometry odom;
   odom.header.stamp = now();
@@ -85,7 +92,7 @@ void Px4BridgeNode::onOdometry(const px4_msgs::msg::VehicleOdometry& msg) {
   odom.pose.pose.orientation.y = q.y();
   odom.pose.pose.orientation.z = q.z();
   // Convention ROS : la vitesse de l'odométrie est exprimée dans le repère du corps.
-  const perception::Vec3 v_body = r_enu_flu.transpose() * v_enu;
+  const perception::Vec3& v_body = state->velocity_body;
   odom.twist.twist.linear.x = v_body.x();
   odom.twist.twist.linear.y = v_body.y();
   odom.twist.twist.linear.z = v_body.z();
@@ -107,7 +114,18 @@ void Px4BridgeNode::onOdometry(const px4_msgs::msg::VehicleOdometry& msg) {
 }
 
 void Px4BridgeNode::onTimer() {
-  if (land_requested_) return;  // PX4 gère l'atterrissage seul
+  const double t = now().seconds();
+  if (land_requested_) {
+    // Jusqu'à l'acquittement, on continue les consignes (vitesse nulle). Essais épuisés :
+    // on se tait et le failsafe « perte offboard » de PX4 prend le relais.
+    if (land_cmd_.accepted()) return;  // PX4 gère l'atterrissage seul
+    if (land_cmd_.shouldSend(t)) sendVehicleCommand(VehicleCommand::VEHICLE_CMD_NAV_LAND);
+    if (land_cmd_.failed(t)) {
+      RCLCPP_ERROR_THROTTLE(get_logger(), *get_clock(), 2000,
+                            "PX4 n'acquitte pas l'atterrissage : arrêt des consignes");
+      return;
+    }
+  }
 
   // 1. Mode offboard en vitesse (à publier en continu, > 2 Hz).
   px4_msgs::msg::OffboardControlMode mode{};
@@ -116,7 +134,7 @@ void Px4BridgeNode::onTimer() {
   offboard_pub_->publish(mode);
 
   // 2. Consigne : vitesse ENU -> NED ; sans consigne récente, vol stationnaire.
-  const bool fresh = (now() - last_cmd_time_).seconds() < command_timeout_s_;
+  const bool fresh = !land_requested_ && (now() - last_cmd_time_).seconds() < command_timeout_s_;
   perception::Vec3 v_enu = perception::Vec3::Zero();
   if (fresh) {
     v_enu = perception::Vec3(last_cmd_.twist.linear.x, last_cmd_.twist.linear.y,
@@ -135,14 +153,36 @@ void Px4BridgeNode::onTimer() {
   sp.yawspeed = nan;
   setpoint_pub_->publish(sp);
 
-  // 3. Après ~1 s de consignes : passage en offboard puis armement (une seule fois).
+  // 3. Après ~1 s de consignes : passage en offboard, puis armement une fois acquitté.
+  // Une commande acceptée n'est jamais renvoyée (le pilote garde la main ensuite).
   if (setpoint_counter_ < 20) ++setpoint_counter_;
-  if (auto_arm_ && fresh && !offboard_requested_ && setpoint_counter_ >= 20) {
-    RCLCPP_INFO(get_logger(), "Passage en mode offboard et armement");
-    sendVehicleCommand(VehicleCommand::VEHICLE_CMD_DO_SET_MODE, 1.f, 6.f);  // 6 = offboard
+  if (!auto_arm_ || !fresh || setpoint_counter_ < 20) return;
+  if (!offboard_cmd_.accepted()) {
+    if (offboard_cmd_.shouldSend(t)) {
+      RCLCPP_INFO(get_logger(), "Demande du mode offboard");
+      sendVehicleCommand(VehicleCommand::VEHICLE_CMD_DO_SET_MODE, 1.f, 6.f);  // 6 = offboard
+    }
+  } else if (arm_cmd_.shouldSend(t)) {
+    RCLCPP_INFO(get_logger(), "Demande d'armement");
     sendVehicleCommand(VehicleCommand::VEHICLE_CMD_COMPONENT_ARM_DISARM, 1.f);
-    offboard_requested_ = true;
   }
+  if (offboard_cmd_.failed(t) || arm_cmd_.failed(t)) {
+    RCLCPP_ERROR_THROTTLE(get_logger(), *get_clock(), 5000,
+                          "Offboard ou armement non acquitté par PX4 : abandon");
+  }
+}
+
+void Px4BridgeNode::onCommandAck(const px4_msgs::msg::VehicleCommandAck& msg) {
+  // Les réponses destinées à la station sol ne nous concernent pas.
+  if (msg.target_system != 1 || msg.target_component != 1) return;
+  if (msg.result != px4_msgs::msg::VehicleCommandAck::VEHICLE_CMD_RESULT_ACCEPTED) {
+    RCLCPP_WARN(get_logger(), "Commande %u refusée par PX4 (résultat %u)",
+                static_cast<unsigned>(msg.command), static_cast<unsigned>(msg.result));
+    return;
+  }
+  if (msg.command == VehicleCommand::VEHICLE_CMD_DO_SET_MODE) offboard_cmd_.accept();
+  if (msg.command == VehicleCommand::VEHICLE_CMD_COMPONENT_ARM_DISARM) arm_cmd_.accept();
+  if (msg.command == VehicleCommand::VEHICLE_CMD_NAV_LAND) land_cmd_.accept();
 }
 
 void Px4BridgeNode::sendVehicleCommand(uint16_t command, float param1, float param2) {

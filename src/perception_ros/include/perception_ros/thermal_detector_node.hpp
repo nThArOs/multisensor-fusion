@@ -27,6 +27,7 @@ class ThermalDetectorNode : public rclcpp::Node {
   double pixel_sigma_{0.7};  ///< px, incertitude du centroïde
   std::unique_ptr<perception::thermal::HotspotDetector> detector_;
   std::vector<float> temperature_;
+  rclcpp::TimerBase::SharedPtr backend_timer_;
   rclcpp::Publisher<perception_msgs::msg::BearingArray>::SharedPtr publisher_;
   rclcpp::Subscription<sensor_msgs::msg::CameraInfo>::SharedPtr info_subscription_;
   rclcpp::Subscription<sensor_msgs::msg::Image>::SharedPtr image_subscription_;

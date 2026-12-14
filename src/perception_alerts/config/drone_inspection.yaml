@@ -1,0 +1,9 @@
+# Drone d'inspection PX4 (src/drone_inspection). Voir drone.yaml pour le sens des clés.
+camera:
+  topic: /drone/camera/image
+  mount:
+    xyz: [0.12, 0.0, -0.04]
+    rpy: [0.0, 0.2618, 0.0]
+pose:
+  topic: /drone/odom
+  type: odometry

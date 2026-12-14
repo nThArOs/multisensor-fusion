@@ -1,0 +1,21 @@
+# Drone réel (launch/real.launch.py). Voir INSTRUMENTATION.md, et drone.yaml pour le sens des clés.
+# Repère du porteur : x devant, y à gauche, z en haut ; tangage positif vers le bas.
+camera:
+  topic: /camera/image_raw       # image brute (pas image_rect), rgb8 ou bgr8
+  mount:                         # À MESURER sur le drone
+    xyz: [0.0, 0.0, 0.0]         # m
+    rpy: [0.0, 0.7854, 0.0]      # rad ; ici caméra inclinée de 45 degrés vers le bas
+camera_info:
+  topic: /camera/camera_info
+  required: true                 # pas de calibration : alertes sans position
+pose:
+  topic: /drone/odom             # publié par px4_bridge (drone_inspection)
+  type: odometry
+  timeout_s: 1.0
+rangefinder:                     # facultatif : hauteur sol (sensor_msgs/Range)
+  enabled: false                 # true quand le capteur est monté
+  topic: /drone/rangefinder
+  timeout_s: 0.5
+  mount:
+    xyz: [0.0, 0.0, 0.0]         # À MESURER
+    rpy: [0.0, 1.5708, 0.0]      # faisceau vers le bas

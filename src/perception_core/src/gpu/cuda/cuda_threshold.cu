@@ -11,6 +11,7 @@
 #include "device_buffer.cuh"
 #include "perception_core/gpu/cuda_backends.hpp"
 #include "perception_core/gpu/device.hpp"
+#include "perception_core/gpu/fallback.hpp"
 
 namespace perception::gpu {
 namespace {
@@ -68,7 +69,14 @@ class CudaThresholdBackend final : public thermal::ThresholdBackend {
 
 std::unique_ptr<thermal::ThresholdBackend> makeCudaThresholdBackend() {
   if (!isAvailable()) return nullptr;
-  return std::make_unique<CudaThresholdBackend>();
+  std::unique_ptr<thermal::ThresholdBackend> cuda;
+  try {
+    cuda = std::make_unique<CudaThresholdBackend>();
+  } catch (const std::exception& e) {
+    std::cerr << "perception_core : initialisation CUDA impossible : " << e.what() << std::endl;
+  }
+  return std::make_unique<FallbackThreshold>(std::move(cuda),
+                                             std::make_unique<thermal::CpuThresholdBackend>());
 }
 
 }  // namespace perception::gpu

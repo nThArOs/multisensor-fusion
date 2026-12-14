@@ -1,0 +1,18 @@
+# Réentraînement du détecteur : src/perception_sim/scripts/train_yolox.py (CPU).
+#   python3 -m venv ~/venv_train && ~/venv_train/bin/pip install -r scripts/requirements-train.txt
+# Hors pip : le dépôt YOLOX (git clone --branch 0.3.0 https://github.com/Megvii-BaseDetection/YOLOX.git,
+# option --yolox) et les poids COCO yolox_nano.pth publiés avec YOLOX (option --weights).
+--extra-index-url https://download.pytorch.org/whl/cpu
+# export(..., dynamo=False) demande torch 2.5 au moins.
+torch>=2.5
+torchvision
+# Bornes imposées par onnx et par les modules Python de ROS Jazzy compilés contre numpy 1.
+numpy<2
+ml-dtypes==0.4.1
+onnx==1.16.2
+opencv-python-headless<4.12
+pyyaml
+# Importés par yolox.models.
+loguru
+thop
+tabulate

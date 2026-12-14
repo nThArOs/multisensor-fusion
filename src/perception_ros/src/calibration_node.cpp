@@ -3,7 +3,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <fstream>
 #include <functional>
 #include <rclcpp/create_timer.hpp>
 #include <rclcpp_components/register_node_macro.hpp>
@@ -32,7 +31,7 @@ CalibrationNode::CalibrationNode(const rclcpp::NodeOptions& options)
   tf_ = std::make_unique<StaticTfCache>(*this, declare_parameter("base_frame", "base_link"));
   radar_frame_ = declare_parameter("radar_frame", "radar_link");
   camera_frame_ = declare_parameter("camera_frame", "thermal_link");
-  output_file_ = declare_parameter("output_file", "/tmp/calibration_result.yaml");
+  output_file_ = declare_parameter("output_file", "/tmp/results/calibration_result.yaml");
   min_pairs_ = static_cast<std::size_t>(declare_parameter("min_pairs", 50));
   calibrator_options_.gating_radius = declare_parameter("gating_radius", 3.0);
   calibrator_options_.inlier_threshold = declare_parameter("inlier_threshold", 0.5);
@@ -189,7 +188,11 @@ void CalibrationNode::solve() {
 void CalibrationNode::writeReport(const Report& report) const {
   const perception::Vec3 t = report.radar.transform.translation();
   const perception::Vec3 ypr = report.radar.transform.linear().eulerAngles(2, 1, 0);
-  std::ofstream f(output_file_);
+  std::ofstream f = openWithParents(output_file_);
+  if (!f) {
+    RCLCPP_ERROR(get_logger(), "Impossible d'écrire %s", output_file_.c_str());
+    return;
+  }
   f << "# Généré par calibration_node : à recopier dans config/extrinsics.yaml\n"
     << "radar_link:\n"
     << "  xyz: [" << t.x() << ", " << t.y() << ", " << t.z() << "]\n"
@@ -197,7 +200,8 @@ void CalibrationNode::writeReport(const Report& report) const {
     << "  rmse_m: " << report.radar.rmse << "\n"
     << "  inliers: " << report.radar.num_inliers << "\n";
   if (report.radar_time_offset) {
-    f << "  time_offset_s: " << report.radar_time_offset->offset_s << "\n";
+    f << "  # à reporter dans fusion_tracker.time_offset_radar (perception.yaml)\n"
+      << "  time_offset_s: " << report.radar_time_offset->offset_s << "\n";
   }
   if (report.camera_residual_mrad) {
     f << "thermal_link:\n  angular_residual_mrad: " << *report.camera_residual_mrad << "\n";

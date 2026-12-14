@@ -23,11 +23,12 @@ find_package(message_filters REQUIRED)
 find_package(perception_msgs REQUIRED)
 find_package(perception_core REQUIRED)
 find_package(std_msgs REQUIRED)
+find_package(diagnostic_msgs REQUIRED)
 find_package(OpenCV REQUIRED COMPONENTS core imgproc dnn)
 find_package(rosbag2_cpp REQUIRED)
 
 set(DEPS rclcpp rclcpp_components sensor_msgs nav_msgs geometry_msgs tf2 tf2_ros tf2_eigen
-  tf2_msgs visualization_msgs message_filters perception_msgs std_msgs)
+  tf2_msgs visualization_msgs message_filters perception_msgs std_msgs diagnostic_msgs)
 
 # Tous les nœuds sont des composants : on peut les lancer séparément ou les composer
 # dans un même process (communication intra-process, sans copie ni sérialisation).
@@ -76,5 +77,12 @@ install(TARGETS offline_replay DESTINATION lib/${PROJECT_NAME})
 install(TARGETS perception_components
   ARCHIVE DESTINATION lib LIBRARY DESTINATION lib RUNTIME DESTINATION bin)
 install(DIRECTORY include/ DESTINATION include)
+
+if(BUILD_TESTING)
+  find_package(ament_cmake_gtest REQUIRED)
+  ament_add_gtest(perception_ros_tests test/nodes_test.cpp)
+  target_link_libraries(perception_ros_tests perception_components)
+  ament_target_dependencies(perception_ros_tests ${DEPS})
+endif()
 
 ament_package()

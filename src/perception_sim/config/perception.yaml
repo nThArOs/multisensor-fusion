@@ -56,6 +56,20 @@ fusion_tracker:
     world_frame: odom
     base_frame: base_link
     latency_window: 0.15
+    # Scan daté de plus de ce délai dans le futur : rejeté (horloge du capteur fausse).
+    max_future_stamp: 1.0
+    # Capteur signalé muet sur /diagnostics après ce délai sans donnée exploitable.
+    sensor_timeout: 1.0
+    # Retard de l'horodatage de chaque capteur (s) : instant réel = horodatage - retard. Pour le
+    # radar, reporter time_offset_s du fichier écrit par la calibration.
+    time_offset_lidar: 0.0
+    time_offset_radar: 0.0
+    time_offset_thermal: 0.0
+    time_offset_camera: 0.0
+    # Plafonds de calcul. Délestage : les mesures les plus lointaines d'abord ; les pistes non
+    # confirmées puis les moins probables d'abord.
+    max_tracks: 1024
+    max_measurements: 512
     publish_rate: 30.0
     accel_noise_xy: 1.0
     accel_noise_z: 0.2
@@ -84,7 +98,7 @@ calibration:
     min_pairs: 60
     lidar_max_extent: 1.0
     sync_max_interval: 0.05
-    output_file: /tmp/calibration_result.yaml
+    output_file: /tmp/results/calibration_result.yaml
 
 scenario_driver:
   ros__parameters:

@@ -5,6 +5,7 @@
 #include <Eigen/LU>
 #include <algorithm>
 #include <cmath>
+#include <tuple>
 #include <variant>
 
 #include "perception_core/common/geometry.hpp"
@@ -46,6 +47,7 @@ void kalmanUpdate(Track& track, const Linearization& lin) {
 
 std::uint32_t sensorBit(int sensor_id) { return 1u << (sensor_id & 31); }
 
+constexpr double kClockJump = 1.0;  // s, recul d'horodatage au-delà duquel on repart de zéro
 constexpr double kHitGivenVehicle = 0.6;  // caméra : véhicule reconnu
 constexpr double kHitGivenOther = 0.05;   // caméra : autre objet pris pour un véhicule
 
@@ -91,15 +93,18 @@ void MultiTargetTracker::predictTo(Track& track, Time t) const {
 
 void MultiTargetTracker::processScan(Time stamp, const std::vector<Measurement>& scan,
                                      const Coverage* coverage) {
+  if (stamp < last_stamp_ - kClockJump) reset();
   last_stamp_ = std::max(last_stamp_, stamp);
   for (auto& track : tracks_) predictTo(track, stamp);
 
   // 1. Modèle de mesure et fenêtre de validation pour chaque paire.
+  const std::size_t n_tracks = tracks_.size();
+  const std::size_t n_meas = std::min(scan.size(), params_.max_measurements);
+  shed_measurements_ += scan.size() - n_meas;
   std::vector<std::unique_ptr<MeasurementModel>> models;
-  models.reserve(scan.size());
-  for (const auto& m : scan) models.push_back(makeMeasurementModel(m.data));
+  models.reserve(n_meas);
+  for (std::size_t j = 0; j < n_meas; ++j) models.push_back(makeMeasurementModel(scan[j].data));
 
-  const std::size_t n_tracks = tracks_.size(), n_meas = scan.size();
   std::vector<std::vector<Gate>> gates(n_tracks, std::vector<Gate>(n_meas));
   std::vector<std::vector<double>> cost(n_tracks, std::vector<double>(n_meas, kForbiddenCost));
   std::vector<char> near_confirmed(n_meas, 0);  // mesure plausible pour une piste confirmée
@@ -156,10 +161,29 @@ void MultiTargetTracker::processScan(Time stamp, const std::vector<Measurement>&
     if (!used[j] && !near_confirmed[j]) initiate(scan[j], stamp);
   }
 
-  // 4. Élagage.
+  // 4. Élagage, puis plafond (règle de délestage de TrackerParams).
+  prune(stamp);
+  if (tracks_.size() > params_.max_tracks) {
+    std::sort(tracks_.begin(), tracks_.end(), [](const Track& a, const Track& b) {
+      return std::make_tuple(a.confirmed(), a.existence, a.last_update, b.id) >
+             std::make_tuple(b.confirmed(), b.existence, b.last_update, a.id);
+    });
+    shed_tracks_ += tracks_.size() - params_.max_tracks;
+    tracks_.resize(params_.max_tracks);
+    std::sort(tracks_.begin(), tracks_.end(),
+              [](const Track& a, const Track& b) { return a.id < b.id; });
+  }
+}
+
+void MultiTargetTracker::prune(Time now) {
   tracks_.erase(std::remove_if(tracks_.begin(), tracks_.end(),
-                               [&](const Track& t) { return lifecycle_.shouldDelete(t, stamp); }),
+                               [&](const Track& t) { return lifecycle_.shouldDelete(t, now); }),
                 tracks_.end());
+}
+
+void MultiTargetTracker::reset() {
+  tracks_.clear();
+  last_stamp_ = 0;
 }
 
 void MultiTargetTracker::initiate(const Measurement& m, Time stamp) {

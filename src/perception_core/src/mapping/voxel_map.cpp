@@ -95,6 +95,7 @@ void VoxelMap::traverse(const Vec3& a, const Vec3& b, Visit&& visit) const {
 }
 
 void VoxelMap::insertScan(const Vec3& origin, const std::vector<Vec3>& points) {
+  scan_.clear();
   for (const Vec3& p : points) {
     const Vec3 d = p - origin;
     const double range = d.norm();
@@ -102,10 +103,16 @@ void VoxelMap::insertScan(const Vec3& origin, const std::vector<Vec3>& points) {
     const bool hit = range <= params_.max_range;
     const Vec3 end = hit ? p : origin + d * (params_.max_range / range);
     traverse(origin, end, [&](const VoxelIndex& c, double) {
-      update(c, params_.log_odds_miss);
+      scan_.try_emplace(key(c), c, false);  // n'écrase pas un retour déjà vu
       return true;
     });
-    if (hit) update(indexOf(end), params_.log_odds_hit);
+    if (hit) {
+      const VoxelIndex i = indexOf(end);
+      scan_[key(i)] = {i, true};
+    }
+  }
+  for (const auto& [k, voxel] : scan_) {
+    update(voxel.first, voxel.second ? params_.log_odds_hit : params_.log_odds_miss);
   }
 }
 

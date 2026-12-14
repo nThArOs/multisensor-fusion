@@ -29,8 +29,12 @@ echo "== px4_msgs (release/1.16) + drone_inspection =="
 mkdir -p "${WS}/src"
 [ -d "${WS}/src/px4_msgs" ] || git clone --branch release/1.16 https://github.com/PX4/px4_msgs.git "${WS}/src/px4_msgs"
 rsync -a --delete --exclude px4_msgs/ "${REPO}/src/" "${WS}/src/"
+# Les scripts de ROS lisent des variables non définies : set -u les ferait échouer.
+set +u
 source /opt/ros/jazzy/setup.bash
+set -u
 cd "${WS}"
-rosdep install --from-paths src --ignore-src -y || true
-colcon build --symlink-install --cmake-args -DCMAKE_BUILD_TYPE=Release -DPERCEPTION_WITH_CUDA=OFF
+rosdep install --from-paths src --ignore-src -y --rosdistro jazzy || true
+# Même disposition que setup_wsl_ubuntu.sh : colcon refuse de mêler --merge-install et isolé.
+colcon build --merge-install --cmake-args -DCMAKE_BUILD_TYPE=Release -DPERCEPTION_WITH_CUDA=OFF
 echo "OK. Lancer : scripts/run_inspection.sh"

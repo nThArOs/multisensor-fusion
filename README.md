@@ -11,7 +11,7 @@ Chaîne de perception embarquable qui **synchronise**, **calibre** et **fusionne
 - **Caméra orientable et détecteur appris** (YOLOX-nano) : le lidar propose, la caméra se tourne pour confirmer.
 - **Banc d'évaluation** : un enregistrement rejoué avec différentes combinaisons de capteurs.
 - **Drone d'inspection autonome** (PX4 + Gazebo) : la même charge utile sur un quadrirotor X500 qui cartographie un ouvrage en 3D, évite les obstacles et géolocalise les défauts thermiques sur les façades.
-- **Docker multi-stage** (CUDA 12.6 + ROS 2 Jazzy + Gazebo Harmonic) et **CI GitHub Actions** : format, tests, sanitizers, build CUDA, build ROS, image publiée sur GHCR.
+- **Docker multi-stage** (CUDA 12.6 + ROS 2 Jazzy + Gazebo Harmonic) et **CI GitHub Actions** : format, tests et sanitizers du cœur, compilation CUDA, compilation et tests ROS, publication de l'image sur GHCR.
 
 ---
 
@@ -128,6 +128,14 @@ scripts/run_inspection.sh     # Gazebo + PX4 + navigation + RViz (lidar, radar, 
 
 Sous Windows : `scripts\windows\INSTALLER_GAZEBO.bat`, puis `INSTALLER_PX4.bat`, puis `LANCER_DRONE.bat`. Le rapport d'inspection est écrit dans `/tmp/inspection_report.yaml`.
 
+## Alertes et validation humaine
+
+Le paquet [perception_alerts](src/perception_alerts/README.md) est un démonstrateur : un drone
+patrouille au-dessus de voitures placées au hasard, les détecte dans sa caméra, estime leur position
+avec un GNSS et un cap bruités, et les signale sur une page web où un opérateur les valide quand il
+veut, sans arrêter le vol. Les cibles (voiture, arbre, personne) sont déclarées dans un seul fichier
+`targets.yaml`.
+
 ## Démarrage rapide
 
 ### 1. Cœur C++ seul (sans ROS, sans GPU)
@@ -150,15 +158,17 @@ docker compose up demo          # Gazebo + RViz : nuage lidar, image IR, pistes
 docker compose up headless
 ```
 
+L'image contient la démo de fusion et `perception_alerts`, mais pas `drone_inspection` (PX4 et `px4_msgs` n'y sont pas installés).
+
 > `perception_ros` a besoin d'OpenCV (`libopencv-dev`, module `dnn`) ; `rosdep` l'installe avec les autres dépendances.
 
-La calibration en ligne écrit son résultat dans `results/` (`/tmp/calibration_result.yaml` dans le conteneur). Le radar simulé est volontairement monté 12 cm et environ 1,7° à côté de sa position nominale (`config/perception.yaml`), et le nœud de calibration doit retrouver cet écart.
+La calibration en ligne écrit son résultat dans `results/` (`/tmp/results/calibration_result.yaml` dans le conteneur). Le radar simulé est volontairement monté 12 cm et environ 1,7° à côté de sa position nominale (`config/perception.yaml`), et le nœud de calibration doit retrouver cet écart.
 
 ### 3. Développement
 
 ```bash
 docker compose run --rm dev     # sources montées dans /ws/src
-colcon build --cmake-args -DPERCEPTION_WITH_CUDA=ON
+colcon build --merge-install --packages-skip drone_inspection --cmake-args -DPERCEPTION_WITH_CUDA=ON
 ```
 
 ## Mondes simulés et évitement
@@ -217,6 +227,30 @@ La correction du balayage est désactivée par défaut, car le nuage Gazebo est 
 
 À lire avec prudence : quatre des six trajets suivent les mêmes parcours que ceux du réglage, et tout est simulé, sans comparaison avec des données réelles. La trajectoire et le pointage de la caméra restent ceux de la chaîne complète qui a enregistré les données. Le radar est simulé à partir de la vérité terrain : le décor vu par le lidar le masque, mais sans réflexions multiples.
 
+## Réentraîner le détecteur
+
+Les scripts de `src/perception_sim/scripts/` produisent un jeu d'images annotées en simulation,
+réentraînent YOLOX-nano à partir des poids COCO et mesurent le résultat. Les cibles viennent de
+`perception_alerts/config/targets.yaml`.
+
+```bash
+S=src/perception_sim/scripts
+WS=/chemin/du/workspace bash $S/dataset.sh ~/jeu_train 0 200   # dossier, première graine, scènes
+WS=/chemin/du/workspace bash $S/dataset.sh ~/jeu_val 1000 30   # graines distinctes
+python3 -m venv ~/venv_train && ~/venv_train/bin/pip install -r scripts/requirements-train.txt
+git clone --branch 0.3.0 https://github.com/Megvii-BaseDetection/YOLOX.git ~/YOLOX
+~/venv_train/bin/python $S/train_yolox.py ~/jeu_train ~/jeu_val \
+  --yolox ~/YOLOX --weights yolox_nano.pth --out ~/modele
+~/venv_train/bin/python $S/eval_detector.py ~/jeu_val ~/modele/yolox_nano_sim_416.onnx
+```
+
+`dataset.sh` demande un workspace ROS compilé et Gazebo. L'entraînement ne demande pas ROS ; il
+tourne sur CPU avec les paquets de `scripts/requirements-train.txt` (GPU : installer la version de
+torch correspondante). Les poids `yolox_nano.pth` sont ceux publiés avec
+[YOLOX](https://github.com/Megvii-BaseDetection/YOLOX) et ne sont pas versionnés. Le modèle produit
+s'utilise avec `model_path:=...` ; il n'a été entraîné que sur des images simulées, et demandera des
+images réelles pour un vrai drone.
+
 ## Structure
 
 ```
@@ -241,6 +275,7 @@ src/
 ├── perception_msgs/                 RadarScan, Detection3DArray, BearingArray, TrackArray
 ├── perception_ros/                  un .hpp + un .cpp par nœud, conversions, cache de TF
 ├── perception_sim/                  mondes Gazebo, pont ros_gz, configs, launch, RViz, banc d'évaluation
+├── perception_alerts/               détection de cibles, alertes, page de validation (Python)
 └── drone_inspection/                pont PX4, navigation, modèle X500 équipé, site d'inspection, launch
 scripts/                             installation WSL/PX4 et lanceurs (.sh et .bat Windows)
 docs/architecture.md                 modules, dépendances, design patterns, conventions
@@ -267,7 +302,8 @@ L'architecture et les design patterns (Strategy, Factory, Facade, Visitor, Polic
 - Le modèle est à vitesse constante. Un IMM (CV/CT) améliorerait le suivi des cibles qui manœuvrent.
 - Un fouillis radar dense peut créer une piste fantôme passagère. JPDA ou PMBM seraient plus robustes que le GNN.
 - La détection IR est un seuillage. Un détecteur appris pourrait le remplacer à interface constante (`BearingArray`).
-- La couche ROS est compilée et testée par la CI. Le scénario Gazebo complet demande un GPU pour le rendu du lidar et des caméras.
+- La CI teste le cœur C++, puis lance `colcon test`, qui couvre les paquets ROS ayant des tests (`perception_ros`, `perception_alerts`). Les nœuds de `drone_inspection` sont seulement compilés, et aucun scénario Gazebo n'y tourne (il faut un GPU pour le rendu du lidar et des caméras).
+- Rien n'a été essayé sur un drone ni avec des capteurs réels.
 
 ## Licence
 

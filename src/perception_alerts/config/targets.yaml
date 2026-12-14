@@ -1,0 +1,45 @@
+# Cibles recherchées. Ajouter une cible = ajouter une entrée ici (et avoir un modèle qui la voit).
+# Lu par les nœuds d'alerte et par les scripts de simulation. Voir le README du paquet.
+targets:
+  car:
+    enabled: true
+    label: 1                  # identifiant Gazebo, unique, 1..255
+    alert: true               # false : encadrée sur l'image, mais sans alerte
+    coco_classes: [2, 5, 7]   # classes d'un modèle COCO : voiture, bus, camion
+    min_score: 0.35
+    min_sightings: 3          # images distinctes avant de lever l'alerte
+    merge_radius_m: 4.0       # deux vues plus proches que cela sont le même objet
+    center_height_m: 0.7      # hauteur du plan où l'on projette le centre de la boîte
+    sim:
+      models: [Hatchback, Hatchback blue, Pickup, SUV]
+      placement: road
+      count: [6, 18]
+      min_gap_m: 6.5
+  tree:
+    enabled: true
+    label: 2
+    alert: false
+    coco_classes: []          # COCO n'a pas de classe « arbre » : il faut un modèle entraîné
+    min_score: 0.35
+    min_sightings: 3
+    merge_radius_m: 4.0
+    center_height_m: 3.0
+    sim:
+      models: [Oak tree]
+      placement: verge
+      count: [8, 20]
+      min_gap_m: 6.0
+  person:
+    enabled: false            # le modèle de simulation n'est pas encore téléchargé
+    label: 3
+    alert: true
+    coco_classes: [0]
+    min_score: 0.35
+    min_sightings: 3
+    merge_radius_m: 2.0
+    center_height_m: 0.9
+    sim:
+      models: [Standing person]
+      placement: sidewalk
+      count: [2, 8]
+      min_gap_m: 2.0

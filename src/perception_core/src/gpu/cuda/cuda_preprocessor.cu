@@ -16,6 +16,8 @@
 #include "device_buffer.cuh"
 #include "perception_core/gpu/cuda_backends.hpp"
 #include "perception_core/gpu/device.hpp"
+#include "perception_core/gpu/fallback.hpp"
+#include "perception_core/lidar/cpu_preprocessor.hpp"
 #include "perception_core/lidar/voxel_key.hpp"
 
 namespace perception::gpu {
@@ -163,7 +165,14 @@ class CudaPreprocessor final : public lidar::PointCloudPreprocessor {
 std::unique_ptr<lidar::PointCloudPreprocessor> makeCudaPreprocessor(
     const lidar::PreprocessParams& params) {
   if (!isAvailable()) return nullptr;
-  return std::make_unique<CudaPreprocessor>(params);
+  std::unique_ptr<lidar::PointCloudPreprocessor> cuda;
+  try {
+    cuda = std::make_unique<CudaPreprocessor>(params);
+  } catch (const std::exception& e) {
+    std::cerr << "perception_core : initialisation CUDA impossible : " << e.what() << std::endl;
+  }
+  return std::make_unique<FallbackPreprocessor>(std::move(cuda),
+                                                std::make_unique<lidar::CpuPreprocessor>(params));
 }
 
 }  // namespace perception::gpu

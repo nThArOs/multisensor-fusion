@@ -6,25 +6,55 @@
 #include <cstdio>
 #include <rclcpp/create_timer.hpp>
 #include <rclcpp_components/register_node_macro.hpp>
+#include <utility>
 
 #include "perception_ros/conversions.hpp"
+#include "perception_ros/diagnostics.hpp"
 #include "perception_ros/sensor_ids.hpp"
 
 namespace perception_ros {
 
 using perception::tracking::Measurement;
 
+namespace {
+
+constexpr std::array<const char*, 4> kSensorNames{"lidar", "radar", "thermal", "camera"};
+
+/// Met en tête les mesures à garder si le pisteur doit délester : les plus proches du porteur,
+/// ou, pour les directions seules, les mieux notées par le classifieur.
+void sortByPriority(std::vector<Measurement>& measurements, const perception::Vec3& carrier) {
+  using namespace perception::tracking;
+  const auto key = [&carrier](const Measurement& m) {
+    if (const auto* c = std::get_if<CartesianMeasurement>(&m.data)) {
+      return (c->position - carrier).norm();
+    }
+    if (const auto* r = std::get_if<RadarMeasurement>(&m.data)) return r->detection.range;
+    return -std::get<BearingMeasurement>(m.data).vehicle_score;
+  };
+  std::stable_sort(measurements.begin(), measurements.end(),
+                   [&](const Measurement& a, const Measurement& b) { return key(a) < key(b); });
+}
+
+}  // namespace
+
 FusionTrackerNode::FusionTrackerNode(const rclcpp::NodeOptions& options)
     : Node("fusion_tracker", options),
-      reorder_(declare_parameter("latency_window", 0.15)),
+      latency_window_s_(declare_parameter("latency_window", 0.15)),
+      reorder_(latency_window_s_, declare_parameter("max_future_stamp", 1.0)),
       ego_(declare_parameter("max_extrapolation", 0.25)) {
   world_frame_ = declare_parameter("world_frame", "odom");
   lidar_min_sigma_ = declare_parameter("lidar_min_sigma", 0.1);
+  sensor_timeout_s_ = declare_parameter("sensor_timeout", 1.0);
+  for (std::size_t i = 0; i < kSensorNames.size(); ++i) {
+    time_offset_s_[i] = declare_parameter(std::string("time_offset_") + kSensorNames[i], 0.0);
+  }
   tracker_ = perception::tracking::MultiTargetTracker(loadTrackerParams());
   tf_ = std::make_unique<StaticTfCache>(*this, declare_parameter("base_frame", "base_link"));
 
   tracks_publisher_ = create_publisher<perception_msgs::msg::TrackArray>("fusion/tracks", 10);
   markers_publisher_ = create_publisher<visualization_msgs::msg::MarkerArray>("fusion/markers", 10);
+  diagnostics_publisher_ =
+      create_publisher<diagnostic_msgs::msg::DiagnosticArray>("/diagnostics", 10);
 
   // Liste des capteurs fusionnés : permet de mesurer l'apport de chacun.
   const auto sensors =
@@ -54,35 +84,44 @@ FusionTrackerNode::FusionTrackerNode(const rclcpp::NodeOptions& options)
   const double rate = declare_parameter("publish_rate", 30.0);
   timer_ =
       rclcpp::create_timer(this, get_clock(), rclcpp::Duration::from_seconds(1.0 / rate), [this] {
-        if (const auto msg = step(get_clock()->now().seconds())) {
+        const double now = get_clock()->now().seconds();
+        if (const auto msg = step(now)) {
           tracks_publisher_->publish(*msg);
           markers_publisher_->publish(
               makeMarkers(tracker_.tracksAt(tracker_.lastStamp()), msg->header));
+        }
+        if (now - last_diagnostics_ >= 1.0 || now < last_diagnostics_) {
+          last_diagnostics_ = now;
+          diagnostics_publisher_->publish(diagnostics(now));
         }
       });
 }
 
 void FusionTrackerNode::addLidar(LidarMsg::ConstSharedPtr msg) {
-  if (use_lidar_) enqueue(toSeconds(msg->header.stamp), msg);
+  if (use_lidar_) enqueue(msg->header, kLidar, msg);
 }
 
 void FusionTrackerNode::addRadar(RadarMsg::ConstSharedPtr msg) {
-  if (use_radar_) enqueue(toSeconds(msg->header.stamp), msg);
+  if (use_radar_) enqueue(msg->header, kRadar, msg);
 }
 
 void FusionTrackerNode::addThermal(ThermalMsg::ConstSharedPtr msg) {
-  if (use_thermal_) enqueue(toSeconds(msg->header.stamp), msg);
+  if (use_thermal_) enqueue(msg->header, kThermal, msg);
 }
 
 void FusionTrackerNode::addCamera(ThermalMsg::ConstSharedPtr msg) {
-  if (use_camera_) enqueue(toSeconds(msg->header.stamp), msg);
+  if (use_camera_) enqueue(msg->header, kCamera, msg);
 }
 
-void FusionTrackerNode::addImu(const sensor_msgs::msg::Imu& msg) { ego_.addImu(toImuSample(msg)); }
+void FusionTrackerNode::addImu(const sensor_msgs::msg::Imu& msg) {
+  ego_.addImu(toImuSample(msg));
+  imu_received_ = true;
+}
 
 void FusionTrackerNode::addOdometry(const nav_msgs::msg::Odometry& msg) {
   const auto odom = toOdometrySample(msg);
   ego_.addOdometry(odom.stamp, odom.world_T_base, odom.velocity_world);
+  odom_received_ = true;
 }
 
 perception::tracking::TrackerParams FusionTrackerNode::loadTrackerParams() {
@@ -100,19 +139,34 @@ perception::tracking::TrackerParams FusionTrackerNode::loadTrackerParams() {
   p.lifecycle.tentative_timeout_s =
       declare_parameter("tentative_timeout", p.lifecycle.tentative_timeout_s);
   p.lifecycle.max_coast_s = declare_parameter("max_coast", p.lifecycle.max_coast_s);
+  p.max_tracks =
+      static_cast<std::size_t>(declare_parameter("max_tracks", static_cast<int>(p.max_tracks)));
+  p.max_measurements = static_cast<std::size_t>(
+      declare_parameter("max_measurements", static_cast<int>(p.max_measurements)));
   return p;
 }
 
-void FusionTrackerNode::enqueue(double stamp, Scan scan) {
-  if (!reorder_.push(stamp, std::move(scan))) {
+void FusionTrackerNode::enqueue(const std_msgs::msg::Header& header, int sensor, Scan scan) {
+  if (!reorder_.push(toSeconds(header.stamp) - time_offset_s_[sensor], std::move(scan))) {
     RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 2000,
-                         "Scan arrivé trop tard, ignoré (%zu au total) : augmenter "
-                         "latency_window ?",
-                         reorder_.dropped());
+                         "Scan %s ignoré : %zu trop tard (augmenter latency_window ?), %zu datés "
+                         "du futur (horloge du capteur ?)",
+                         kSensorNames[sensor], reorder_.dropped(), reorder_.rejectedFuture());
   }
 }
 
 std::optional<perception_msgs::msg::TrackArray> FusionTrackerNode::step(double now) {
+  const bool clock_reset = reorder_.observeClock(now);
+  if (clock_reset) {
+    RCLCPP_WARN(get_logger(), "Recul de l'horloge : pistage remis à zéro");
+    tracker_.reset();
+    for (auto& monitor : monitors_) monitor.reset();
+    odom_monitor_.reset();
+    imu_monitor_.reset();
+  }
+  if (std::exchange(odom_received_, false)) odom_monitor_.markUsed(now);
+  if (std::exchange(imu_received_, false)) imu_monitor_.markUsed(now);
+
   for (auto& [stamp, scan] : reorder_.popReady(now)) {
     const auto world_T_base = ego_.poseAt(stamp);
     const auto ego_velocity = ego_.velocityAt(stamp);
@@ -123,26 +177,90 @@ std::optional<perception_msgs::msg::TrackArray> FusionTrackerNode::step(double n
     }
     const ScanContext ctx{stamp, *world_T_base, *ego_velocity};
     // Visiteur : chaque type de message a sa conversion en mesures monde.
-    const auto measurements =
+    auto measurements =
         std::visit([&](const auto& msg) { return toMeasurements(*msg, ctx); }, scan);
+    if (!measurements) continue;
+    if (measurements->size() > tracker_.params().max_measurements) {
+      sortByPriority(*measurements, ctx.world_T_base.translation());
+    }
     const auto coverage = coverageOf(scan, ctx);
-    tracker_.processScan(stamp, measurements, &coverage);
+    tracker_.processScan(stamp, *measurements, &coverage);
+    // Un scan très en retard sur l'horloge du nœud ne prouve pas que le capteur est vivant.
+    if (now - stamp <= sensor_timeout_s_) {
+      int sensor = kLidar;
+      if (std::holds_alternative<RadarMsg::ConstSharedPtr>(scan)) sensor = kRadar;
+      if (const auto* bearing = std::get_if<ThermalMsg::ConstSharedPtr>(&scan)) {
+        sensor = (*bearing)->header.frame_id == "turret_base" ? kCamera : kThermal;
+      }
+      monitors_[sensor].markUsed(now);
+    }
   }
+  // Périme les pistes même sans aucun scan. La fenêtre de latence est retranchée : les scans
+  // encore en attente peuvent les prolonger.
+  tracker_.prune(now - latency_window_s_);
   // Pistes rapportées à l'instant de la dernière mesure traitée (pas d'extrapolation).
   const double t = tracker_.lastStamp();
-  if (t <= 0) return std::nullopt;
+  // Après une remise à zéro, un tableau vide efface les pistes mémorisées par les abonnés.
+  if (t <= 0 && !clock_reset) return std::nullopt;
   perception_msgs::msg::TrackArray msg;
-  msg.header.stamp = toStamp(t);
+  msg.header.stamp = toStamp(t > 0 ? t : now);
   msg.header.frame_id = world_frame_;
   for (const auto& track : tracker_.tracksAt(t)) msg.tracks.push_back(toMsg(track, t));
   return msg;
 }
 
-std::vector<Measurement> FusionTrackerNode::toMeasurements(const LidarMsg& msg,
-                                                           const ScanContext& ctx) {
+diagnostic_msgs::msg::DiagnosticArray FusionTrackerNode::diagnostics(double now) {
+  using diagnostic_msgs::msg::DiagnosticStatus;
+  diagnostic_msgs::msg::DiagnosticArray out;
+  out.header.stamp = toStamp(now);
+  const auto add = [&](const std::string& name, const perception::sync::SensorMonitor& monitor) {
+    using perception::sync::SensorHealth;
+    const auto health = monitor.health(now, sensor_timeout_s_);
+    auto status = makeStatus("fusion: " + name,
+                             health == SensorHealth::Ok      ? DiagnosticStatus::OK
+                             : health == SensorHealth::Stale ? DiagnosticStatus::STALE
+                                                             : DiagnosticStatus::WARN,
+                             health == SensorHealth::Ok      ? "ok"
+                             : health == SensorHealth::Stale ? "stale"
+                                                             : "absent");
+    status.values.resize(1);
+    status.values[0].key = "age_s";
+    status.values[0].value = std::to_string(monitor.age(now));
+    out.status.push_back(status);
+  };
+  const std::array<bool, 4> enabled{use_lidar_, use_radar_, use_thermal_, use_camera_};
+  for (std::size_t i = 0; i < kSensorNames.size(); ++i) {
+    if (enabled[i]) add(kSensorNames[i], monitors_[i]);
+  }
+  add("odom", odom_monitor_);
+  add("imu", imu_monitor_);
+
+  const std::size_t shed =
+      tracker_.shedMeasurements() + tracker_.shedTracks() + reorder_.overflowed();
+  auto status = makeStatus("fusion: pisteur",
+                           shed > reported_shed_ ? DiagnosticStatus::WARN : DiagnosticStatus::OK,
+                           shed > reported_shed_ ? "délestage en cours" : "ok");
+  reported_shed_ = shed;
+  const std::array<std::pair<const char*, std::size_t>, 5> counters{
+      {{"shed_measurements", tracker_.shedMeasurements()},
+       {"shed_tracks", tracker_.shedTracks()},
+       {"late_scans", reorder_.dropped()},
+       {"future_scans", reorder_.rejectedFuture()},
+       {"overflowed_scans", reorder_.overflowed()}}};
+  for (const auto& [key, value] : counters) {
+    status.values.emplace_back();
+    status.values.back().key = key;
+    status.values.back().value = std::to_string(value);
+  }
+  out.status.push_back(status);
+  return out;
+}
+
+FusionTrackerNode::Measurements FusionTrackerNode::toMeasurements(const LidarMsg& msg,
+                                                                  const ScanContext& ctx) {
   std::vector<Measurement> out;
   const auto base_T_frame = tf_->baseToFrame(msg.header.frame_id);
-  if (!base_T_frame) return out;
+  if (!base_T_frame) return std::nullopt;
   const perception::Pose world_T_frame = ctx.world_T_base * *base_T_frame;
   const perception::Mat3 r = world_T_frame.linear();
   const perception::Mat3 floor = perception::Mat3::Identity() * lidar_min_sigma_ * lidar_min_sigma_;
@@ -158,14 +276,16 @@ std::vector<Measurement> FusionTrackerNode::toMeasurements(const LidarMsg& msg,
   return out;
 }
 
-std::vector<Measurement> FusionTrackerNode::toMeasurements(const RadarMsg& msg,
-                                                           const ScanContext& ctx) {
+FusionTrackerNode::Measurements FusionTrackerNode::toMeasurements(const RadarMsg& msg,
+                                                                  const ScanContext& ctx) {
   std::vector<Measurement> out;
   const auto base_T_radar = tf_->baseToFrame(msg.header.frame_id);
-  if (!base_T_radar) return out;
+  if (!base_T_radar) return std::nullopt;
 
   perception::tracking::RadarMeasurement m;
-  m.sensor = {ctx.world_T_base * *base_T_radar, ctx.ego_velocity};  // bras de levier négligé
+  // La rotation du porteur déplace aussi le radar (bras de levier), donc fausse le Doppler.
+  m.sensor = {ctx.world_T_base * *base_T_radar,
+              ego_.sensorVelocityAt(ctx.stamp, *base_T_radar).value_or(ctx.ego_velocity)};
   m.sigma_range = msg.sigma_range;
   m.sigma_azimuth = msg.sigma_azimuth;
   m.sigma_elevation = msg.sigma_elevation;
@@ -177,11 +297,11 @@ std::vector<Measurement> FusionTrackerNode::toMeasurements(const RadarMsg& msg,
   return out;
 }
 
-std::vector<Measurement> FusionTrackerNode::toMeasurements(const ThermalMsg& msg,
-                                                           const ScanContext& ctx) {
+FusionTrackerNode::Measurements FusionTrackerNode::toMeasurements(const ThermalMsg& msg,
+                                                                  const ScanContext& ctx) {
   std::vector<Measurement> out;
   const auto base_T_camera = tf_->baseToFrame(msg.header.frame_id);
-  if (!base_T_camera) return out;
+  if (!base_T_camera) return std::nullopt;
 
   perception::tracking::BearingMeasurement m;
   m.sensor = {ctx.world_T_base * *base_T_camera, ctx.ego_velocity};

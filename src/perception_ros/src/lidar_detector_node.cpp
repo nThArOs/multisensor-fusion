@@ -6,6 +6,7 @@
 #include "perception_core/gpu/device.hpp"
 #include "perception_core/lidar/sweep_motion.hpp"
 #include "perception_ros/conversions.hpp"
+#include "perception_ros/diagnostics.hpp"
 
 namespace perception_ros {
 
@@ -17,6 +18,7 @@ LidarDetectorNode::LidarDetectorNode(const rclcpp::NodeOptions& options)
   RCLCPP_INFO(get_logger(), "Prétraitement lidar sur %s (GPU : %s)", detector_->backend().c_str(),
               perception::gpu::deviceName().c_str());
 
+  backend_timer_ = reportBackend(*this, [this] { return detector_->backend(); });
   publisher_ = create_publisher<perception_msgs::msg::Detection3DArray>("lidar/detections", 10);
   subscription_ = create_subscription<sensor_msgs::msg::PointCloud2>(
       "lidar/points", rclcpp::SensorDataQoS(),

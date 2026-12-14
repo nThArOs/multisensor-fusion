@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 
 namespace perception::lidar {
 
@@ -14,17 +15,52 @@ FreeSpaceMap::FreeSpaceMap(const FreeSpaceParams& params)
 std::ptrdiff_t FreeSpaceMap::index(double x, double y) const {
   const int i = static_cast<int>(std::floor((x - origin_x_) / params_.cell_m));
   const int j = static_cast<int>(std::floor((y - origin_y_) / params_.cell_m));
-  if (i < 0 || j < 0 || i >= side_ || j >= side_) return -1;
-  return static_cast<std::ptrdiff_t>(i) * side_ + j;
+  if (i < first_i_ || j < first_j_ || i >= first_i_ + side_ || j >= first_j_ + side_) return -1;
+  return static_cast<std::ptrdiff_t>(slot(i, j));
+}
+
+std::size_t FreeSpaceMap::slot(int i, int j) const {
+  const int a = ((i % side_) + side_) % side_;
+  const int b = ((j % side_) + side_) % side_;
+  return static_cast<std::size_t>(a) * side_ + b;
+}
+
+void FreeSpaceMap::follow(double x, double y) {
+  const int first_i = static_cast<int>(std::floor((x - origin_x_) / params_.cell_m)) - side_ / 2;
+  const int first_j = static_cast<int>(std::floor((y - origin_y_) / params_.cell_m)) - side_ / 2;
+  const int di = first_i - first_i_, dj = first_j - first_j_;
+  if (std::abs(di) >= side_ || std::abs(dj) >= side_) {
+    std::fill(cells_.begin(), cells_.end(), Cell{});
+  } else {
+    // Les lignes et colonnes quittées réutilisent la place de celles qui entrent.
+    for (int k = 0; k < std::abs(di); ++k) {
+      const int i = di > 0 ? first_i_ + k : first_i + side_ + k;
+      for (int j = 0; j < side_; ++j) cells_[slot(i, j)] = Cell{};
+    }
+    for (int k = 0; k < std::abs(dj); ++k) {
+      const int j = dj > 0 ? first_j_ + k : first_j + side_ + k;
+      for (int i = 0; i < side_; ++i) cells_[slot(i, j)] = Cell{};
+    }
+  }
+  first_i_ = first_i;
+  first_j_ = first_j;
 }
 
 void FreeSpaceMap::integrate(const std::vector<PointXYZI>& points,
                              const std::vector<PointXYZI>& obstacles, const Vec3& sensor,
                              const Pose& world_T_base, Time stamp) {
+  if (centred_ && stamp < last_stamp_ - 1.0) {
+    std::fill(cells_.begin(), cells_.end(), Cell{});
+    first_i_ = first_j_ = 0;
+    centred_ = false;
+  }
+  last_stamp_ = stamp;
   if (!centred_) {
     origin_x_ = world_T_base.translation().x() - params_.half_size_m;
     origin_y_ = world_T_base.translation().y() - params_.half_size_m;
     centred_ = true;
+  } else {
+    follow(world_T_base.translation().x(), world_T_base.translation().y());
   }
   ++scan_;
 

@@ -2,8 +2,11 @@
 /// @brief Tests de la géolocalisation des points chauds.
 #include <gtest/gtest.h>
 
+#include <limits>
+
 #include "perception_core/common/geometry.hpp"
 #include "perception_core/inspection/anomaly_mapper.hpp"
+#include "perception_core/inspection/px4_odometry.hpp"
 
 using namespace perception;
 using namespace perception::inspection;
@@ -78,4 +81,54 @@ TEST(AnomalyMapper, IgnoresRaysThatHitNothing) {
   // Point chaud vu vers le ciel (rien dans la carte) : pas de géolocalisation.
   EXPECT_EQ(mapper.addObservation(observe(Vec3(0, 0, 3), Vec3(0, 0, 30), 0), map), -1);
   EXPECT_TRUE(mapper.anomalies().empty());
+}
+
+namespace {
+
+/// Même forme que px4_msgs/VehicleOdometry : drone plein nord, à plat, 2 m au-dessus.
+struct FakePx4Odometry {
+  std::uint8_t pose_frame{kPx4PoseFrameNed};
+  std::uint8_t velocity_frame{kPx4VelocityFrameNed};
+  float position[3]{3.f, 1.f, -2.f};
+  float q[4]{1.f, 0.f, 0.f, 0.f};
+  float velocity[3]{1.f, 0.f, 0.f};
+  float angular_velocity[3]{0.f, 0.f, 0.f};
+};
+
+}  // namespace
+
+TEST(Px4Odometry, ConvertsNedAndBodyVelocity) {
+  const auto ned = px4OdometryToEnu(FakePx4Odometry{});
+  ASSERT_TRUE(ned);
+  EXPECT_LT((ned->position - Vec3(1, 3, 2)).norm(), 1e-6);
+  EXPECT_LT((ned->velocity_body - Vec3(1, 0, 0)).norm(), 1e-6);  // vers l'avant
+
+  FakePx4Odometry msg;
+  msg.velocity_frame = kPx4VelocityFrameBodyFrd;
+  msg.velocity[1] = 2.f;  // vers la droite
+  const auto body = px4OdometryToEnu(msg);
+  ASSERT_TRUE(body);
+  EXPECT_LT((body->velocity_body - Vec3(1, -2, 0)).norm(), 1e-6);
+}
+
+TEST(Px4Odometry, RejectsUnknownFramesAndInvalidValues) {
+  const float nan = std::numeric_limits<float>::quiet_NaN();
+  FakePx4Odometry msg;
+  msg.pose_frame = 2;  // FRD : cap arbitraire
+  EXPECT_FALSE(px4OdometryToEnu(msg));
+  msg = {};
+  msg.velocity_frame = 0;  // inconnu
+  EXPECT_FALSE(px4OdometryToEnu(msg));
+  msg = {};
+  msg.position[2] = nan;
+  EXPECT_FALSE(px4OdometryToEnu(msg));
+  msg = {};
+  msg.velocity[0] = nan;
+  EXPECT_FALSE(px4OdometryToEnu(msg));
+  msg = {};
+  msg.q[0] = nan;
+  EXPECT_FALSE(px4OdometryToEnu(msg));
+  msg = {};
+  msg.q[0] = 0.f;  // quaternion nul
+  EXPECT_FALSE(px4OdometryToEnu(msg));
 }

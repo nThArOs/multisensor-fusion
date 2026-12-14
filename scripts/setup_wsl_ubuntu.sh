@@ -41,19 +41,28 @@ sudo apt-get install -y \
 
 step "Copie du projet dans $WS/src"
 mkdir -p "$WS/src"
+# px4_msgs est cloné par setup_px4.sh dans $WS/src : --delete ne doit pas l'effacer.
 rsync -a --delete --exclude logs --exclude build --exclude install --exclude log \
-  "$SRC_DIR/src/" "$WS/src/"
+  --exclude px4_msgs/ "$SRC_DIR/src/" "$WS/src/"
+
+# Tant que setup_px4.sh n'est pas passé, drone_inspection ne peut pas être compilé.
+SKIP=()
+[ -d "$WS/src/px4_msgs" ] || SKIP=(--packages-skip drone_inspection)
 
 step "Dépendances ROS (rosdep)"
+# Les scripts de ROS lisent des variables non définies : set -u les ferait échouer.
+set +u
 # shellcheck disable=SC1091
 source /opt/ros/jazzy/setup.bash
+set -u
 [ -f /etc/ros/rosdep/sources.list.d/20-default.list ] || sudo rosdep init
 rosdep update --rosdistro jazzy
-rosdep install --from-paths "$WS/src" --ignore-src -y --rosdistro jazzy
+# px4_msgs n'a pas de clé rosdep : il vient des sources ou pas du tout.
+rosdep install --from-paths "$WS/src" --ignore-src -y --rosdistro jazzy --skip-keys px4_msgs
 
 step "Compilation (CPU, sans CUDA)"
 cd "$WS"
-colcon build --merge-install --event-handlers console_cohesion+ \
+colcon build --merge-install --event-handlers console_cohesion+ "${SKIP[@]}" \
   --cmake-args -DCMAKE_BUILD_TYPE=Release -DPERCEPTION_WITH_CUDA=OFF
 
 step "Tests du cœur C++"

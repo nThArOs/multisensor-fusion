@@ -25,6 +25,11 @@ class EgoMotion {
 
   std::optional<Pose> poseAt(Time t) const;
   std::optional<Vec3> velocityAt(Time t) const;
+  /// @brief Vitesse angulaire de l'IMU (repère porteur, supposée alignée sur lui).
+  std::optional<Vec3> angularVelocityAt(Time t) const;
+  /// @brief Vitesse dans le repère monde d'un capteur monté en `base_T_sensor` : vitesse du
+  ///        porteur plus ω × bras de levier. Sans IMU à `t`, le second terme est omis.
+  std::optional<Vec3> sensorVelocityAt(Time t, const Pose& base_T_sensor) const;
 
  private:
   bool canExtrapolate(Time from, Time to) const { return to >= from && to - from <= max_extrap_; }

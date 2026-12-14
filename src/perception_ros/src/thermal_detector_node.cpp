@@ -5,6 +5,8 @@
 #include <rclcpp_components/register_node_macro.hpp>
 #include <sensor_msgs/image_encodings.hpp>
 
+#include "perception_ros/diagnostics.hpp"
+
 namespace perception_ros {
 
 namespace enc = sensor_msgs::image_encodings;
@@ -18,6 +20,8 @@ ThermalDetectorNode::ThermalDetectorNode(const rclcpp::NodeOptions& options)
   resolution_ = declare_parameter("thermal_resolution", 0.01);
   pixel_sigma_ = declare_parameter("pixel_sigma", 0.7);
 
+  backend_timer_ =
+      reportBackend(*this, [this] { return detector_ ? detector_->backend() : std::string(); });
   publisher_ = create_publisher<perception_msgs::msg::BearingArray>("thermal/detections", 10);
   info_subscription_ = create_subscription<sensor_msgs::msg::CameraInfo>(
       "thermal/camera_info", 10,

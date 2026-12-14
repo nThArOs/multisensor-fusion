@@ -13,17 +13,22 @@ namespace perception::sync {
 
 /// @brief Historique d'échantillons triés par date, de durée maximale fixée.
 ///
-/// Les insertions légèrement désordonnées sont tolérées (insertion triée).
+/// Les insertions légèrement désordonnées sont tolérées (insertion triée). Un échantillon plus
+/// vieux que le plus récent de plus de `reset_jump_s` signale un recul de l'horloge (rejeu en
+/// boucle, simulation relancée, resynchronisation) : l'historique est vidé, sans quoi les
+/// échantillons « futurs » le bloqueraient.
 /// @tparam T type de l'échantillon (copiable).
 template <class T>
 class TimedBuffer {
  public:
   using Entry = std::pair<Time, T>;
 
-  explicit TimedBuffer(double max_age_s = 5.0) : max_age_(max_age_s) {}
+  explicit TimedBuffer(double max_age_s = 5.0, double reset_jump_s = 1.0)
+      : max_age_(max_age_s), reset_jump_(std::min(reset_jump_s, max_age_s)) {}
 
   /// @brief Ajoute un échantillon et purge ceux plus vieux que la fenêtre.
   void push(Time t, T value) {
+    if (!data_.empty() && t < data_.back().first - reset_jump_) data_.clear();
     if (data_.empty() || t >= data_.back().first) {
       data_.emplace_back(t, std::move(value));
     } else {
@@ -66,6 +71,7 @@ class TimedBuffer {
 
  private:
   double max_age_;
+  double reset_jump_;
   std::deque<Entry> data_;
 };
 

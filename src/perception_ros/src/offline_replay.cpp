@@ -233,7 +233,9 @@ int main(int argc, char** argv) {
     }
   }
   deliverDue(now + 10.0);
-  step(now + 10.0);  // libère les scans encore en attente
+  // Libère les scans encore en attente, sans avancer davantage : la fusion périme les pistes sur
+  // son horloge, un saut de 10 s viderait le dernier instant.
+  step(now + fusion->get_parameter("latency_window").as_double());
   rclcpp::shutdown();
   return 0;
 }

@@ -216,3 +216,46 @@ TEST(MultiTargetTracker, DeletesStaleTracks) {
   tracker.processScan(2.0, {});  // plus aucune mesure pendant 1,6 s
   EXPECT_TRUE(tracker.tracks().empty());
 }
+
+namespace {
+Measurement lidarAt(double t, double x, double y) {
+  CartesianMeasurement c;
+  c.position = Vec3(x, y, 0);
+  c.covariance = Mat3::Identity() * 0.01;
+  return {t, 0, c};
+}
+}  // namespace
+
+TEST(MultiTargetTracker, PrunesOnTheClockWithoutAnyScan) {
+  MultiTargetTracker tracker;
+  for (int k = 1; k <= 4; ++k) tracker.processScan(0.1 * k, {lidarAt(0.1 * k, 10, 0)});
+  tracker.prune(2.0);
+  EXPECT_EQ(tracker.tracks().size(), 1u);
+  tracker.prune(10.0);
+  EXPECT_TRUE(tracker.tracks().empty());
+}
+
+TEST(MultiTargetTracker, RestartsWhenStampsJumpBack) {
+  MultiTargetTracker tracker;
+  for (int k = 0; k < 4; ++k) tracker.processScan(100 + 0.1 * k, {lidarAt(100 + 0.1 * k, 10, 0)});
+  for (int k = 0; k < 4; ++k) tracker.processScan(1 + 0.1 * k, {lidarAt(1 + 0.1 * k, 50, 0)});
+  ASSERT_EQ(tracker.tracks().size(), 1u);
+  EXPECT_NEAR(tracker.tracks().front().position().x(), 50.0, 0.5);
+  EXPECT_LT(tracker.lastStamp(), 2.0);
+}
+
+TEST(MultiTargetTracker, ShedsMeasurementsAndTracksBeyondTheCaps) {
+  TrackerParams params;
+  params.max_measurements = 3;
+  params.max_tracks = 2;
+  MultiTargetTracker tracker(params);
+  for (int k = 1; k <= 4; ++k) tracker.processScan(0.1 * k, {lidarAt(0.1 * k, 10, 0)});
+  const int confirmed = tracker.tracks().front().id;
+  const double t = 0.5;
+  tracker.processScan(t, {lidarAt(t, 10, 0), lidarAt(t, 30, 0), lidarAt(t, 50, 0),
+                          lidarAt(t, 70, 0), lidarAt(t, 90, 0)});
+  EXPECT_EQ(tracker.shedMeasurements(), 2u);
+  ASSERT_EQ(tracker.tracks().size(), 2u);
+  EXPECT_EQ(tracker.shedTracks(), 1u);
+  EXPECT_EQ(tracker.tracks().front().id, confirmed);  // la piste confirmée survit au délestage
+}

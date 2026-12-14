@@ -21,14 +21,17 @@ COPY src/perception_core/package.xml src/perception_core/package.xml
 COPY src/perception_msgs/package.xml src/perception_msgs/package.xml
 COPY src/perception_ros/package.xml  src/perception_ros/package.xml
 COPY src/perception_sim/package.xml  src/perception_sim/package.xml
+COPY src/perception_alerts/package.xml src/perception_alerts/package.xml
 RUN rosdep init 2>/dev/null || true && rosdep update --rosdistro jazzy && \
     apt-get update && source /opt/ros/jazzy/setup.bash && \
     rosdep install --from-paths src --ignore-src -y --rosdistro jazzy && \
     rm -rf /var/lib/apt/lists/*
 
 COPY src src
+# drone_inspection dépend de px4_msgs et de PX4 SITL, absents de l'image : il n'y est pas compilé.
 RUN source /opt/ros/jazzy/setup.bash && \
     colcon build --merge-install --event-handlers console_direct+ \
+      --packages-skip drone_inspection \
       --cmake-args -DCMAKE_BUILD_TYPE=Release \
                    -DPERCEPTION_WITH_CUDA=ON \
                    "-DCMAKE_CUDA_ARCHITECTURES=${CUDA_ARCHS}" && \

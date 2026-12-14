@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <optional>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "perception_core/common/types.hpp"
@@ -39,6 +40,9 @@ class VoxelMap {
  public:
   explicit VoxelMap(const VoxelMapParams& params = {});
 
+  /// Chaque voxel reçoit au plus une mise à jour par scan, et un retour l'emporte sur les
+  /// rayons qui le traversent : sinon un obstacle fin serait effacé par son propre scan.
+  ///
   /// @param origin  position du capteur (repère monde)
   /// @param points  retours du capteur (repère monde)
   void insertScan(const Vec3& origin, const std::vector<Vec3>& points);
@@ -92,6 +96,8 @@ class VoxelMap {
   std::unordered_map<std::int64_t, float> log_odds_;
   std::unordered_map<std::int64_t, int> inflation_count_;  ///< nb d'obstacles proches
   std::size_t occupied_count_{0};
+  /// Voxels vus par le scan courant (vrai = retour). Membre pour réutiliser la mémoire.
+  std::unordered_map<std::int64_t, std::pair<VoxelIndex, bool>> scan_;
 };
 
 }  // namespace perception::mapping

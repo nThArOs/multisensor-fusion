@@ -1,0 +1,16 @@
+# Profil du drone : les entrées qui existent. Lu par alert_node (paramètre drone_profile).
+# Désactiver un capteur : supprimer sa section ou ajouter « enabled: false ».
+camera:                      # obligatoire, images rgb8
+  topic: /cam/image
+  horizontal_fov: 1.2        # rad, utilisé tant qu'aucun CameraInfo n'est reçu
+  timeout_s: 3.0             # sans image au-delà : « stale »
+  mount:                     # montage par rapport à la pose (m, rad)
+    xyz: [0.0, 0.0, 0.0]
+    rpy: [0.0, 0.0, 0.0]
+camera_info:                 # facultatif
+  topic: /cam/camera_info
+  timeout_s: 5.0
+pose:                        # facultatif ; sans elle, les alertes sont « position inconnue »
+  topic: /drone/pose
+  type: pose                 # pose (PoseStamped) ou odometry
+  timeout_s: 1.0             # sans pose au-delà : positions inconnues

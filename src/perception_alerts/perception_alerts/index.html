@@ -1,0 +1,1068 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Revue des détections</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #0f151c; --panel: #161f29; --raised: #1d2835; --line: #2c3a49;
+    --text: #e1e8ef; --muted: #93a4b5;
+    --pending: #f2b33d; --confirmed: #47c28b; --rejected: #a99bb5;
+    --drone: #5cc4ea; --fault: #ff6b5e;
+    --data: Bahnschrift, "DIN Alternate", "Roboto Condensed", "Arial Narrow", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { font: 14px/1.4 "Segoe UI", system-ui, sans-serif; background: var(--bg);
+         color: var(--text); font-variant-numeric: tabular-nums; }
+  h1, h2 { font-family: var(--data); font-weight: 600; margin: 0; letter-spacing: .01em; }
+  h1 { font-size: 19px; }
+  h2 { font-size: 15px; }
+  [hidden] { display: none !important; }
+  button, select { font: inherit; color: var(--text); background: var(--raised);
+                   border: 1px solid var(--line); border-radius: 3px; padding: 4px 8px; }
+  button { cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--muted); }
+  button:disabled { opacity: .42; cursor: default; }
+  :focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+  kbd { font: 12px var(--data); border: 1px solid currentColor; border-radius: 3px;
+        padding: 0 5px; opacity: .8; }
+  svg.shape { width: 13px; height: 13px; flex: none; vertical-align: -1px; }
+  .pending { color: var(--pending); }
+  .confirmed { color: var(--confirmed); }
+  .rejected { color: var(--rejected); }
+
+  .app { display: grid; height: 100vh; height: 100dvh;
+         grid-template-columns: 320px minmax(0, 1fr) 380px;
+         grid-template-rows: auto minmax(0, 1fr) auto;
+         grid-template-areas: "top top top" "queue map detail" "queue drones detail";
+         gap: 1px; background: var(--line); }
+  .app > * { background: var(--panel); min-width: 0; min-height: 0; }
+
+  header.top { grid-area: top; display: flex; flex-wrap: wrap; align-items: center;
+               gap: 8px 28px; padding: 9px 14px; }
+  .title p { margin: 0; color: var(--muted); font-size: 13px; }
+  .title p.alarm { color: var(--fault); }
+  .counts { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 0; padding: 0;
+            list-style: none; }
+  .counts li { display: flex; align-items: center; gap: 7px; }
+  .counts b { font: 600 22px var(--data); color: var(--text); }
+  .counts span { color: var(--muted); }
+  .right { margin-left: auto; display: flex; align-items: center; gap: 22px; }
+  #link { display: flex; align-items: center; gap: 7px; }
+  #link::before { content: ""; width: 9px; height: 9px; border-radius: 50%;
+                  background: var(--confirmed); }
+  #link.down { color: var(--fault); font-weight: 600; }
+  #link.down::before { background: none; border: 2px solid var(--fault); }
+  #clock { font: 600 20px var(--data); }
+
+  .queue { grid-area: queue; display: flex; flex-direction: column; }
+  .filters { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 10px;
+             border-bottom: 1px solid var(--line); }
+  .filters h2 { grid-column: 1 / -1; }
+  .filters label { display: flex; flex-direction: column; gap: 2px; font-size: 12px;
+                   color: var(--muted); min-width: 0; }
+  .filters select { width: 100%; }
+  #list { flex: 1; min-height: 0; overflow-y: auto; margin: 0; padding: 0; list-style: none; }
+  #list li { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; gap: 0 10px;
+             align-items: center; padding: 7px 10px; cursor: pointer;
+             border-bottom: 1px solid var(--line); border-left: 3px solid transparent; }
+  #list li.hover { background: var(--raised); }
+  #list li[aria-selected="true"] { background: #273749; border-left-color: #fff; }
+  #list img { grid-row: span 2; width: 56px; height: 42px; object-fit: cover; background: #000; }
+  #list .name { font-weight: 600; white-space: nowrap; overflow: hidden;
+                text-overflow: ellipsis; }
+  #list .score { font: 600 16px var(--data); text-align: right; }
+  #list .meta { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden;
+                text-overflow: ellipsis; }
+  #list .state { display: flex; align-items: center; justify-content: flex-end; gap: 4px;
+                 font-size: 12px; }
+  .empty { padding: 14px 10px; margin: 0; color: var(--muted); }
+
+  .map { grid-area: map; position: relative; overflow: hidden; }
+  .app > .map { background: #111922; }
+  #map { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none;
+         cursor: grab; user-select: none; }
+  #map.drag { cursor: grabbing; }
+  #map.over { cursor: pointer; }
+  #map text { fill: var(--text); font: 12px var(--data); paint-order: stroke; stroke: #111922;
+              stroke-width: 3px; pointer-events: none; }
+  #map text.axis { fill: var(--muted); }
+  .tools { position: absolute; top: 8px; right: 8px; display: flex; gap: 4px; }
+  .tools button { min-width: 32px; height: 30px; }
+  .legend { position: absolute; top: 8px; left: 8px; display: flex; flex-wrap: wrap;
+            gap: 2px 12px; max-width: calc(100% - 170px); margin: 0; padding: 4px 8px;
+            list-style: none; font-size: 12px; background: rgba(15, 21, 28, .88);
+            border: 1px solid var(--line); }
+  .legend li { display: flex; align-items: center; gap: 5px; }
+
+  .drones { grid-area: drones; max-height: 26vh; overflow-y: auto; padding: 8px 12px; }
+  .drone { display: grid; grid-template-columns: fit-content(220px) minmax(0, 1fr); gap: 2px 16px;
+           padding: 6px 0; border-top: 1px solid var(--line); margin-top: 6px; }
+  .drone strong { font: 600 15px var(--data); color: var(--drone); }
+  .drone > div { min-width: 0; overflow-wrap: anywhere; }
+  .drone .link { font-size: 13px; }
+  .drone.silent .link { color: var(--fault); font-weight: 600; }
+  .sensors { display: flex; flex-wrap: wrap; gap: 4px; align-content: start; }
+  .sensors span { font-size: 12px; padding: 1px 7px; border: 1px solid var(--line);
+                  border-radius: 3px; }
+  .sensors span.bad { border-color: var(--fault); color: var(--fault); }
+  .sensors span.off { border-style: dashed; color: var(--muted); }
+  .drone p { grid-column: 1 / -1; margin: 0; color: var(--muted); font-size: 12px; }
+
+  .detail { grid-area: detail; display: flex; flex-direction: column; }
+  .detail > h2 { display: flex; align-items: center; gap: 8px; padding: 10px 12px;
+                 border-bottom: 1px solid var(--line); font-size: 18px; }
+  .detail > h2 svg.shape { width: 16px; height: 16px; }
+  #body { flex: 1; min-height: 0; overflow-y: auto; padding: 12px; }
+  .crop { display: block; width: 100%; height: 240px; object-fit: contain; background: #000; }
+  dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 5px 14px; margin: 12px 0; }
+  dt { color: var(--muted); }
+  dd { margin: 0; overflow-wrap: anywhere; text-align: right; font: 15px var(--data); }
+  .frame { display: block; color: var(--muted); }
+  .frame img { display: block; width: 100%; max-height: 300px; object-fit: contain;
+               background: #000; }
+  .note { color: var(--muted); font-size: 12px; margin: 4px 0; }
+  .actions { padding: 10px 12px; border-top: 1px solid var(--line); background: var(--panel); }
+  #message { margin: 0 0 7px; min-height: 20px; font-size: 13px; }
+  #message.error { color: var(--fault); }
+  .buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .buttons button { padding: 11px; font: 600 17px var(--data); }
+  #yes { background: #1d6b4a; border-color: var(--confirmed); }
+  #no { background: #3a3244; border-color: var(--rejected); }
+  .keys { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 8px 0 0; font-size: 12px;
+          color: var(--muted); }
+
+  @media (max-width: 1150px) and (min-width: 761px) {
+    /* Carte et détail tiennent dans l'écran, boutons compris ; les drones sont en dessous. */
+    .app { grid-template-columns: 290px minmax(0, 1fr);
+           grid-template-rows: auto 40vh minmax(380px, calc(60vh - 60px)) auto;
+           grid-template-areas: "top top" "queue map" "queue detail" "queue drones";
+           height: auto; min-height: 100vh; }
+    .queue { position: sticky; top: 0; height: calc(100vh - 60px); align-self: start; }
+    .drones { max-height: none; }
+    #content { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px;
+               align-items: start; }
+    #content .crop { height: 190px; }
+    #content dl { margin: 0; }
+    #hidden-note, #frame-box { grid-column: 1 / -1; }
+    #frame-box { margin-top: 12px; }
+    .actions { padding: 8px 12px; }
+    .keys { margin-top: 5px; }
+  }
+  @media (max-width: 760px) {
+    .app { display: flex; flex-direction: column; height: auto; min-height: 0; padding-bottom: 104px; }
+    body { background: var(--panel); overflow-anchor: none; }
+    header.top { order: 0; gap: 6px 16px; }
+    .right { margin-left: 0; width: 100%; justify-content: space-between; }
+    .counts b { font-size: 18px; }
+    .queue { order: 1; position: static; height: 44vh; align-self: stretch; }
+    .detail { order: 2; height: auto; }
+    #body { overflow: visible; }
+    .map { order: 3; height: 60vh; min-height: 340px; flex: none; }
+    .drones { order: 4; max-height: none; }
+    .legend { top: 54px; max-width: calc(100% - 16px); }
+    .drone { grid-template-columns: minmax(0, 1fr); }
+    .actions { position: fixed; z-index: 2; left: 0; right: 0; bottom: 0;
+               box-shadow: 0 -6px 16px rgba(0, 0, 0, .5); }
+    .keys { display: none; }
+    button, select { min-height: 38px; }
+  }
+  @media (pointer: coarse) { .keys, kbd { display: none; } }
+</style>
+</head>
+<body>
+<main class="app">
+  <header class="top">
+    <div class="title">
+      <h1>Revue des détections</h1>
+      <p id="mission">Connexion à la plateforme</p>
+    </div>
+    <ul class="counts" id="counts" aria-label="Alertes par statut"></ul>
+    <div class="right">
+      <div id="link" role="status">Connexion</div>
+      <time id="clock" title="Heure UTC"></time>
+    </div>
+  </header>
+
+  <section class="queue" aria-label="File des alertes">
+    <div class="filters">
+      <h2>File des alertes</h2>
+      <label>Statut
+        <select id="f-status">
+          <option value="pending">En attente</option>
+          <option value="">Tous</option>
+          <option value="confirmed">Validées</option>
+          <option value="rejected">Rejetées</option>
+        </select>
+      </label>
+      <label>Tri
+        <select id="sort">
+          <option value="new">Plus récentes</option>
+          <option value="old">Plus anciennes</option>
+          <option value="score">Confiance</option>
+        </select>
+      </label>
+      <label>Cible <select id="f-target"><option value="">Toutes</option></select></label>
+      <label>Drone <select id="f-drone"><option value="">Tous</option></select></label>
+    </div>
+    <p class="empty" id="empty">Chargement des alertes.</p>
+    <ul id="list" role="listbox" tabindex="0" aria-label="Alertes"></ul>
+  </section>
+
+  <section class="map" aria-label="Carte, vue de dessus">
+    <svg id="map" role="img" aria-label="Positions des drones et des alertes, en mètres"></svg>
+    <ul class="legend" id="legend"></ul>
+    <div class="tools">
+      <button type="button" id="zoom-in" aria-label="Zoomer">+</button>
+      <button type="button" id="zoom-out" aria-label="Dézoomer">−</button>
+      <button type="button" id="fit" title="Tout afficher">Ajuster</button>
+    </div>
+  </section>
+
+  <section class="drones" aria-label="Drones">
+    <h2>Drones</h2>
+    <div id="drones"></div>
+  </section>
+
+  <section class="detail" aria-label="Alerte sélectionnée">
+    <h2 id="heading">Aucune alerte sélectionnée</h2>
+    <div id="body">
+      <p class="note" id="nothing">Choisissez une alerte dans la file ou sur la carte.</p>
+      <div id="content" hidden>
+        <div id="crop-box"></div>
+        <p class="note" id="hidden-note" hidden>Cette alerte est masquée par les filtres.</p>
+        <dl id="facts"></dl>
+        <div id="frame-box"></div>
+      </div>
+    </div>
+    <div class="actions">
+      <p id="message" role="status" aria-live="polite"></p>
+      <div class="buttons">
+        <button type="button" id="yes" disabled>Valider <kbd>V</kbd></button>
+        <button type="button" id="no" disabled>Rejeter <kbd>R</kbd></button>
+      </div>
+      <p class="keys">
+        <span><kbd>↑</kbd> <kbd>↓</kbd> parcourir la file</span>
+        <span><kbd>V</kbd> valider</span>
+        <span><kbd>R</kbd> rejeter</span>
+        <span>Une décision est définitive.</span>
+      </p>
+    </div>
+  </section>
+</main>
+<script>
+"use strict";
+const STATUS = {
+  pending: {one: "En attente", many: "en attente", color: "#f2b33d"},
+  confirmed: {one: "Validée", many: "validées", color: "#47c28b"},
+  rejected: {one: "Rejetée", many: "rejetées", color: "#a99bb5"},
+};
+const TARGETS = {car: "Voiture", tree: "Arbre", person: "Personne"};
+const SENSORS = {camera: "Caméra", camera_info: "Calibration caméra", pose: "Pose",
+                 rangefinder: "Télémètre"};
+const HEALTH = {ok: "ok", stale: "muet", absent: "absent"};
+const ARM_DELAY_MS = 700;    // après une sélection automatique : absorbe le double appui
+const TRAIL_MS = 60000;
+const $ = (id) => document.getElementById(id);
+
+let run = null;
+let alerts = new Map();      // id -> alerte, telle que connue ici
+let drones = [];
+let layout = [];
+let loaded = false;
+let online = false;
+let lastSuccess = 0;
+let clockOffset = 0;         // ms : horloge du serveur moins horloge du navigateur
+let requested = 0, applied = 0;
+let selected = null;
+let hover = null;
+let armedAt = 0;
+let sending = null;          // id de la décision en cours ; une seule à la fois
+const locked = new Set();    // décidées ailleurs (409), même si un rafraîchissement tarde
+const rows = new Map();      // id -> ligne de la file
+const trails = new Map();    // drone -> [{x, y, t} ou null (coupure)]
+
+function element(tag, parent, text, className) {
+  const e = document.createElement(tag);
+  if (text !== undefined) e.textContent = text;
+  if (className) e.className = className;
+  if (parent) parent.appendChild(e);
+  return e;
+}
+
+function svg(tag, parent, attributes, text) {
+  const e = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [key, value] of Object.entries(attributes || {})) e.setAttribute(key, value);
+  if (text !== undefined) e.textContent = text;
+  if (parent) parent.appendChild(e);
+  return e;
+}
+
+// La forme porte le statut autant que la couleur : triangle, carré, croix.
+function mark(parent, status, x, y, r) {
+  const color = STATUS[status].color;
+  if (status === "pending") {
+    return svg("path", parent, {d: `M${x} ${y - r * 1.2}L${x + r * 1.15} ${y + r * .85}` +
+                                   `H${x - r * 1.15}Z`, fill: color});
+  }
+  if (status === "confirmed") {
+    return svg("rect", parent, {x: x - r * .9, y: y - r * .9, width: r * 1.8, height: r * 1.8,
+                                fill: color});
+  }
+  return svg("path", parent, {d: `M${x - r} ${y - r}l${2 * r} ${2 * r}M${x + r} ${y - r}` +
+                                 `l${-2 * r} ${2 * r}`, stroke: color,
+                              "stroke-width": r * .6, fill: "none"});
+}
+
+function shape(status) {
+  const icon = svg("svg", null, {viewBox: "-7 -7 14 14", class: "shape", "aria-hidden": "true"});
+  mark(icon, status, 0, 0, 5.5);
+  return icon;
+}
+
+function droneMark(parent, drone, x, y) {
+  const style = drone.online ? {fill: "#5cc4ea", stroke: "#0f151c", "stroke-width": 1.5}
+                             : {fill: "#111922", stroke: "#ff6b5e", "stroke-width": 2,
+                                "stroke-dasharray": "3 2"};
+  if (drone.yaw === null) return svg("circle", parent, {cx: x, cy: y, r: 8, ...style});
+  const degrees = -drone.yaw * 180 / Math.PI;
+  return svg("path", parent, {d: "M13 0L-9 9L-4 0L-9 -9Z", ...style,
+                              transform: `translate(${x} ${y}) rotate(${degrees})`});
+}
+
+// Un nom comme « constructor » est valide dans le protocole : ne pas lire le prototype.
+const label = (table, key) => Object.hasOwn(table, key) ? table[key] : key;
+const targetName = (target) => label(TARGETS, target);
+const percent = (score) => `${Math.round(100 * score)} %`;
+const metres = (v) => v.toLocaleString("fr-FR", {minimumFractionDigits: 1,
+                                                 maximumFractionDigits: 1});
+const place = (p) => p ? `x ${metres(p.x)} m, y ${metres(p.y)} m` : "position inconnue";
+const serverNow = () => Date.now() + clockOffset;
+
+function age(seconds) {
+  const s = Math.max(0, Math.round(seconds));
+  if (s < 60) return `${s} s`;
+  if (s < 3600) return `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, "0")} s`;
+  return `${Math.floor(s / 3600)} h ${String(Math.floor(s / 60) % 60).padStart(2, "0")}`;
+}
+
+const utc = (seconds) => new Date(seconds * 1000).toISOString().slice(11, 19) + " UTC";
+
+function setText(node, text) {
+  if (node.textContent !== text) node.textContent = text;
+}
+
+/* Sélection et file */
+
+function matches(a) {  // filtres communs à la file et à la carte
+  return (!$("f-target").value || a.target === $("f-target").value) &&
+         (!$("f-drone").value || a.drone_id === $("f-drone").value);
+}
+
+const listed = (a) => matches(a) && (!$("f-status").value || a.status === $("f-status").value);
+
+function ordered() {
+  const order = $("sort").value;
+  const recency = (a, b) => b.received_at - a.received_at || b.id - a.id;
+  const compare = {new: recency, old: (a, b) => recency(b, a),
+                   score: (a, b) => b.score - a.score || recency(a, b)}[order];
+  return [...alerts.values()].sort(compare);
+}
+
+function select(id, {auto = false, reveal = true} = {}) {
+  if (id !== selected) {
+    selected = id;
+    armedAt = auto ? performance.now() + ARM_DELAY_MS : 0;
+    if (auto) setTimeout(renderButtons, ARM_DELAY_MS + 20);
+    else message("");
+    // Images neuves à chaque sélection : jamais celles d'une autre alerte sous ce numéro.
+    $("crop-box").replaceChildren();
+    $("frame-box").replaceChildren();
+    delete $("crop-box").dataset.version;
+    delete $("frame-box").dataset.version;
+    $("body").scrollTop = 0;
+  }
+  render();
+  if (reveal && rows.has(id)) revealRow(rows.get(id).root);
+}
+
+// Seule la file défile : scrollIntoView déplacerait aussi la page sur écran étroit.
+function revealRow(row) {
+  const list = $("list"), box = list.getBoundingClientRect(), at = row.getBoundingClientRect();
+  if (at.top < box.top) list.scrollTop -= box.top - at.top;
+  else if (at.bottom > box.bottom) list.scrollTop += at.bottom - box.bottom;
+}
+
+function setHover(id) {
+  if (id === hover) return;
+  hover = id;
+  rows.forEach((row, key) => row.root.classList.toggle("hover", key === hover));
+  drawMap();
+}
+
+function showDetail() {  // écran étroit : la page défile jusqu'à l'alerte sélectionnée
+  if (matchMedia("(max-width: 760px)").matches) $("heading").scrollIntoView({block: "start"});
+}
+
+function createRow(a) {
+  const root = element("li");
+  root.id = `alert-${a.id}`;
+  root.setAttribute("role", "option");
+  const row = {root, image: element("img", root), name: element("span", root, "", "name"),
+               score: element("span", root, "", "score"),
+               meta: element("span", root, "", "meta"), state: element("span", root, "", "state"),
+               version: null, status: null};
+  row.image.alt = "";
+  root.onclick = () => {
+    select(a.id, {reveal: false});
+    showDetail();
+  };
+  root.onpointerenter = () => setHover(a.id);
+  root.onpointerleave = () => setHover(null);
+  return row;
+}
+
+function renderQueue() {
+  const list = $("list");
+  const wanted = ordered().filter(listed);
+  const keep = new Set(wanted.map((a) => a.id));
+  rows.forEach((row, id) => {
+    if (!keep.has(id)) { row.root.remove(); rows.delete(id); }
+  });
+  wanted.forEach((a, index) => {
+    if (!rows.has(a.id)) rows.set(a.id, createRow(a));
+    const row = rows.get(a.id);
+    if (list.children[index] !== row.root) list.insertBefore(row.root, list.children[index] || null);
+    setText(row.name, `n° ${a.id}  ${targetName(a.target)}`);
+    setText(row.score, percent(a.score));
+    setText(row.meta, `${a.drone_id}, il y a ${age(serverNow() / 1000 - a.received_at)}` +
+                      (a.position ? "" : ", position inconnue"));
+    if (row.version !== a.image_version) {
+      row.version = a.image_version;
+      row.image.src = `/api/v1/alerts/${a.id}/image?v=${a.image_version}`;
+    }
+    if (row.status !== a.status) {
+      row.status = a.status;
+      row.state.className = `state ${a.status}`;
+      row.state.replaceChildren(shape(a.status), document.createTextNode(STATUS[a.status].one));
+    }
+    row.root.setAttribute("aria-selected", a.id === selected);
+    row.root.classList.toggle("hover", a.id === hover);
+  });
+  if (rows.has(selected)) list.setAttribute("aria-activedescendant", `alert-${selected}`);
+  else list.removeAttribute("aria-activedescendant");
+  $("empty").hidden = wanted.length > 0;
+  setText($("empty"), !loaded ? "Chargement des alertes."
+      : !alerts.size ? "Aucune alerte reçue pour l'instant."
+      : $("f-status").value === "pending" && ![...alerts.values()].some(listed)
+        ? "Aucune alerte en attente avec ces filtres."
+        : "Aucune alerte ne correspond à ces filtres.");
+}
+
+/* Détail et décision */
+
+function renderDetail() {
+  const a = alerts.get(selected);
+  $("content").hidden = !a;
+  $("nothing").hidden = !!a;
+  const heading = $("heading");
+  if (!a) {
+    setText(heading, "Aucune alerte sélectionnée");
+    delete heading.dataset.key;
+    renderButtons();
+    return;
+  }
+  const key = `${a.id} ${a.status}`;
+  if (heading.dataset.key !== key) {
+    heading.dataset.key = key;
+    const state = element("span", null, STATUS[a.status].one, a.status);
+    state.style.marginLeft = "auto";
+    state.style.fontSize = "15px";
+    heading.replaceChildren(shape(a.status), `Alerte n° ${a.id}`, state);
+  }
+  $("hidden-note").hidden = listed(a);
+
+  const box = $("crop-box");
+  if (box.dataset.version !== String(a.image_version) || box.dataset.failed) {
+    box.dataset.version = a.image_version;
+    delete box.dataset.failed;
+    const image = element("img", null, undefined, "crop");
+    image.alt = `Vignette de l'alerte ${a.id}`;
+    image.onload = renderButtons;
+    image.onerror = () => {
+      if (!image.isConnected) return;
+      box.dataset.failed = "1";
+      box.replaceChildren(element("p", null, "Vignette indisponible : nouvel essai en cours. " +
+          "La décision est bloquée tant qu'elle ne s'affiche pas.", "note"));
+      renderButtons();
+    };
+    image.src = `/api/v1/alerts/${a.id}/image?v=${a.image_version}`;
+    box.replaceChildren(image);
+  }
+
+  // L'image complète peut arriver ou changer sans nouvelle vignette : suivre aussi les vues.
+  const frameBox = $("frame-box");
+  const version = `${a.image_version}-${a.sightings}`;
+  if (frameBox.dataset.version !== version) {
+    frameBox.dataset.version = version;
+    const link = element("a", null, undefined, "frame");
+    link.href = `/api/v1/alerts/${a.id}/frame`;
+    link.target = "_blank";
+    link.rel = "noopener";
+    const frame = element("img", link);
+    frame.alt = `Image complète de l'alerte ${a.id}`;
+    element("span", link, "Image complète (ouvrir en grand)", "note").style.display = "block";
+    // Remplacement une fois chargée, sans clignotement ; ignorée si la sélection a changé.
+    const current = () => selected === a.id && frameBox.dataset.version === version;
+    frame.onload = () => { if (current()) frameBox.replaceChildren(link); };
+    frame.onerror = () => {
+      if (current()) {
+        frameBox.replaceChildren(element("p", null, "Aucune image complète transmise.", "note"));
+      }
+    };
+    frame.src = `${link.href}?v=${version}`;
+  }
+
+  const facts = [
+    ["Cible", targetName(a.target)],
+    ["Confiance", percent(a.score)],
+    ["Vues", `${a.sightings} image${a.sightings > 1 ? "s" : ""}`],
+    ["Position", a.position ? `x ${metres(a.position.x)} m, y ${metres(a.position.y)} m`
+                            : "inconnue"],
+    ["Drone", a.drone_id],
+    ["Reçue", `${utc(a.received_at)}, il y a ${age(serverNow() / 1000 - a.received_at)}`],
+  ];
+  if (a.decided_at) facts.push([STATUS[a.status].one, utc(a.decided_at)]);
+  const list = $("facts");
+  while (list.children.length > 2 * facts.length) list.lastChild.remove();
+  facts.forEach(([name, value], i) => {
+    if (!list.children[2 * i]) { element("dt", list); element("dd", list); }
+    setText(list.children[2 * i], name);
+    setText(list.children[2 * i + 1], value);
+  });
+  renderButtons();
+}
+
+function decidable() {
+  const a = alerts.get(selected);
+  const image = $("crop-box").querySelector("img");
+  return !!a && online && a.status === "pending" && !locked.has(a.id) && sending === null &&
+         performance.now() >= armedAt && !!image && image.complete && image.naturalWidth > 0;
+}
+
+function renderButtons() {
+  const enabled = decidable();
+  $("yes").disabled = $("no").disabled = !enabled;
+}
+
+function message(text, error = false) {
+  setText($("message"), text);
+  $("message").className = error ? "error" : "";
+}
+
+function nextPending(id, order) {
+  const start = order.indexOf(id);
+  for (let i = 1; i < order.length; i++) {
+    const a = alerts.get(order[(start + i) % order.length]);
+    if (a && a.status === "pending" && !locked.has(a.id) && matches(a)) return a.id;
+  }
+  return null;
+}
+
+async function decide(decision) {
+  if (!decidable()) return;
+  const id = selected, sentRun = run;
+  const order = ordered().map((a) => a.id);
+  sending = id;
+  // Le focus quitte le bouton : une touche maintenue ne doit pas décider l'alerte suivante.
+  if (document.activeElement === $("yes") || document.activeElement === $("no")) {
+    $("list").focus({preventScroll: true});
+  }
+  renderButtons();
+  message(`Envoi de la décision pour l'alerte n° ${id}.`);
+  try {
+    const answer = await fetch(`/api/v1/alerts/${id}/decision`, {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({decision}), signal: AbortSignal.timeout(8000)});
+    const body = await answer.json();
+    if (run !== sentRun) return;
+    if (answer.ok) {
+      alerts.set(id, body);
+      const next = nextPending(id, order);
+      if (selected === id && next !== null) {
+        select(next, {auto: true});
+        showDetail();
+      }
+      message(`Alerte n° ${id} ${decision === "confirmed" ? "validée" : "rejetée"}.` +
+              (next === null ? " Plus aucune alerte en attente." : ""));
+    } else {
+      if (answer.status === 409) locked.add(id);
+      message(`Alerte n° ${id} : ${body.error}.`, true);
+    }
+  } catch (error) {
+    message(`Alerte n° ${id} : aucune réponse du serveur. Vérifiez son statut avant de ` +
+            "recommencer.", true);
+  } finally {
+    sending = null;
+    render();
+    refresh();
+  }
+}
+
+/* Barre du haut et drones */
+
+function renderTop() {
+  const all = [...alerts.values()];
+  const count = {pending: 0, confirmed: 0, rejected: 0};
+  all.forEach((a) => count[a.status]++);
+  if (!$("counts").children.length) {
+    for (const status of Object.keys(STATUS)) {
+      const item = element("li", $("counts"), undefined, status);
+      item.appendChild(shape(status));
+      element("b", item, "0");
+      element("span", item, STATUS[status].many);
+    }
+  }
+  Object.keys(STATUS).forEach((status, i) =>
+      setText($("counts").children[i].querySelector("b"), loaded ? String(count[status]) : "–"));
+
+  const silent = drones.filter((d) => !d.online).map((d) => d.drone_id);
+  const mission = $("mission");
+  let text = "Connexion à la plateforme", alarm = false;
+  if (!online && loaded) {
+    text = "Données figées, décisions suspendues"; alarm = true;
+  } else if (loaded && silent.length) {
+    text = `Drone silencieux : ${silent.join(", ")}`; alarm = true;
+  } else if (loaded) {
+    const flying = drones.length ? `${drones.length} drone${drones.length > 1 ? "s" : ""} en ligne`
+                                 : "Aucun drone n'a donné de nouvelles";
+    text = `${flying}, ${count.pending ? "détections à examiner" : "file à jour"}`;
+  }
+  setText(mission, text);
+  mission.className = alarm ? "alarm" : "";
+  document.title = (count.pending ? `(${count.pending}) ` : "") + "Revue des détections";
+
+  const link = $("link");
+  link.className = online || !loaded ? "" : "down";
+  setText(link, online ? "Liaison établie"
+      : !lastSuccess ? "Serveur injoignable"
+      : `Liaison perdue depuis ${age((Date.now() - lastSuccess) / 1000)}`);
+}
+
+function renderOptions(select_, values, name) {
+  const known = new Set([...select_.options].map((o) => o.value));
+  [...values].sort().forEach((value) => {
+    if (known.has(value)) return;
+    element("option", select_, name(value)).value = value;
+  });
+}
+
+function renderDrones() {
+  const panel = $("drones");
+  panel.replaceChildren();
+  if (!drones.length) {
+    element("p", panel, loaded ? "Aucun drone n'a donné de nouvelles." : "Chargement.", "empty");
+  }
+  for (const d of drones) {
+    const root = element("div", panel, undefined, d.online ? "drone" : "drone silent");
+    const who = element("div", root);
+    element("strong", who, d.drone_id);
+    element("div", who, !online ? "État figé, liaison perdue"
+                        : d.online ? `En ligne, vu il y a ${age(d.age_s)}`
+                                   : `▲ Silencieux depuis ${age(d.age_s)}`, "link");
+    const sensors = element("div", root, undefined, "sensors");
+    const chip = (name, health) => element("span", sensors, `${name} : ${HEALTH[health]}`,
+        health === "stale" ? "bad" : health === "absent" ? "off" : "");
+    Object.entries(d.sensors).forEach(([name, health]) => chip(label(SENSORS, name), health));
+    chip("Détecteur", d.detector);
+    const p = d.position;
+    element("p", root, (p ? (d.online ? "" : "Dernière position connue : ") + place(p)
+                          : "Position inconnue") +
+        (d.yaw === null ? "" : `, cap ${Math.round((d.yaw * 180 / Math.PI % 360 + 360) % 360)}°` +
+                               " depuis l'axe x") +
+        `. ${d.pending_uploads} alerte${d.pending_uploads > 1 ? "s" : ""} en attente d'envoi.`);
+    if (!d.online) element("p", root, "Les états des capteurs datent du dernier message reçu.");
+  }
+}
+
+/* Carte */
+
+const view = {x: 0, y: 0, k: 6, auto: true,
+              frame: null};  // centre en mètres, k en pixels par mètre
+const pointers = new Map();
+let moved = 0;
+
+// Taille lue avant de dessiner : la relire entre deux ajouts au SVG forcerait une mise en page à
+// chaque point, et la carte mettrait des centaines de millisecondes avec 200 alertes.
+let mapSize = [0, 0];
+
+function size() {
+  return mapSize;
+}
+
+function fit() {
+  const [w, h] = size();
+  let points = [...alerts.values(), ...drones].filter((o) => o.position)
+      .map((o) => [o.position.x, o.position.y]);
+  if (!points.length) {  // rien à montrer : les rues entières
+    for (const s of layout) {
+      points.push([s.x - s.w / 2, s.y - s.h / 2], [s.x + s.w / 2, s.y + s.h / 2]);
+    }
+  }
+  if (!points.length) points = [[0, 0]];
+  const xs = points.map((p) => p[0]), ys = points.map((p) => p[1]);
+  const need = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+  // Le cadre ne bouge que si quelque chose en sort ou s'il est devenu bien trop large :
+  // un drone qui avance ne fait pas glisser la carte à chaque seconde.
+  const span = (box) => Math.max(box[2] - box[0], 40) * Math.max(box[3] - box[1], 40);
+  const f = view.frame;
+  if (!f || need[0] < f[0] || need[1] < f[1] || need[2] > f[2] || need[3] > f[3] ||
+      span(f) > 2.5 * span(need)) {
+    const mx = .08 * (need[2] - need[0]) + 4, my = .08 * (need[3] - need[1]) + 4;
+    view.frame = [need[0] - mx, need[1] - my, need[2] + mx, need[3] + my];
+  }
+  const [minX, minY, maxX, maxY] = view.frame;
+  view.x = (minX + maxX) / 2;
+  view.y = (minY + maxY) / 2;
+  view.k = Math.max(.01, Math.min((w - 70) / Math.max(maxX - minX, 40),
+                                  (h - 90) / Math.max(maxY - minY, 40)));
+}
+
+const px = (x) => size()[0] / 2 + (x - view.x) * view.k;
+const py = (y) => size()[1] / 2 - (y - view.y) * view.k;
+
+function niceStep(pixels) {  // plus petit pas 1-2-5 d'au moins « pixels » à l'écran
+  const raw = pixels / view.k;
+  const base = 10 ** Math.floor(Math.log10(raw));
+  return base * [1, 2, 5, 10].find((m) => m * base >= raw);
+}
+
+const length = (v) => `${Number(v.toPrecision(6)).toLocaleString("fr-FR")} m`;
+
+function drawMap() {
+  const map = $("map");
+  mapSize = [map.clientWidth, map.clientHeight];
+  const [w, h] = mapSize;
+  if (!w || !h) return;
+  if (view.auto) fit();
+  map.replaceChildren();
+
+  for (const s of layout) {
+    svg("rect", map, {x: px(s.x - s.w / 2), y: py(s.y + s.h / 2), width: s.w * view.k,
+                      height: s.h * view.k, fill: s.kind === "road" ? "#283441" : "#1b2530"});
+  }
+
+  const step = niceStep(70);
+  const grid = (d) => svg("path", map, {d, stroke: "#8aa4bd", "stroke-opacity": .17, fill: "none"});
+  for (let x = Math.ceil((view.x - w / 2 / view.k) / step) * step; px(x) <= w; x += step) {
+    grid(`M${px(x)} 0V${h}`);
+    if (px(x) > 110 && px(x) < w - 30) {
+      svg("text", map, {x: px(x), y: h - 6, "text-anchor": "middle", class: "axis"},
+          `x ${length(x)}`);
+    }
+  }
+  for (let y = Math.ceil((view.y - h / 2 / view.k) / step) * step; py(y) >= 0; y += step) {
+    grid(`M0 ${py(y)}H${w}`);
+    if (py(y) > 50 && py(y) < h - 80) {
+      svg("text", map, {x: 6, y: py(y) - 4, class: "axis"}, `y ${length(y)}`);
+    }
+  }
+
+  // Repère du monde : l'API ne dit pas où est le nord, on montre donc les axes.
+  const ax = w - 52, ay = h - 34;
+  svg("path", map, {d: `M${ax} ${ay - 30}V${ay}H${ax + 30}M${ax - 4} ${ay - 24}l4 -7l4 7` +
+                       `M${ax + 24} ${ay - 4}l7 4l-7 4`, stroke: "#e1e8ef", fill: "none",
+                    "stroke-width": 1.5});
+  svg("text", map, {x: ax - 12, y: ay - 22}, "y");
+  svg("text", map, {x: ax + 30, y: ay + 15}, "x");
+
+  const bar = niceStep(60);
+  svg("path", map, {d: `M12 ${h - 30}v8M12 ${h - 26}h${bar * view.k}v-4v8`, stroke: "#e1e8ef",
+                    fill: "none", "stroke-width": 1.5});
+  svg("text", map, {x: 16 + bar * view.k, y: h - 22}, length(bar));
+
+  for (const [id, trail] of trails) {
+    if ($("f-drone").value && id !== $("f-drone").value) continue;
+    let d = "", pen = "M";
+    for (const p of trail) {
+      if (!p) { pen = "M"; continue; }
+      d += `${pen}${px(p.x)} ${py(p.y)}`;
+      pen = "L";
+    }
+    if (d) {
+      svg("path", map, {d, stroke: "#5cc4ea", "stroke-opacity": .55, "stroke-width": 2,
+                        fill: "none"});
+    }
+  }
+
+  const located = [...alerts.values()].filter((a) => a.position && matches(a));
+  const rank = (a) => a.id === selected ? 3 : a.id === hover ? 2 : a.status === "pending" ? 1 : 0;
+  located.sort((a, b) => rank(a) - rank(b));
+  for (const a of located) {
+    const x = px(a.position.x), y = py(a.position.y);
+    const strong = a.id === selected || a.id === hover;
+    if (strong) {
+      svg("circle", map, {cx: x, cy: y, r: 15, fill: "none", stroke: "#fff",
+                          "stroke-width": a.id === selected ? 2.5 : 1});
+    }
+    mark(map, a.status, x, y, 7);
+    if (strong || view.k > 7) {
+      svg("text", map, {x: x + (strong ? 19 : 10), y: y + 4},
+          strong ? `n° ${a.id} ${targetName(a.target)}` : String(a.id));
+    }
+  }
+
+  for (const d of drones) {
+    if (!d.position || ($("f-drone").value && d.drone_id !== $("f-drone").value)) continue;
+    const x = px(d.position.x), y = py(d.position.y);
+    droneMark(map, d, x, y);
+    svg("text", map, {x: x + 14, y: y - 9}, d.online ? d.drone_id : `${d.drone_id}, silencieux`);
+  }
+}
+
+function zoom(factor, cx, cy) {
+  const [w, h] = size();
+  cx = cx === undefined ? w / 2 : cx;
+  cy = cy === undefined ? h / 2 : cy;
+  const k = Math.min(200, Math.max(.05, view.k * factor));
+  view.x += (cx - w / 2) * (1 / view.k - 1 / k);
+  view.y -= (cy - h / 2) * (1 / view.k - 1 / k);
+  view.k = k;
+  view.auto = false;
+  drawMap();
+}
+
+function local(event) {
+  const box = $("map").getBoundingClientRect();
+  return {x: event.clientX - box.left, y: event.clientY - box.top};
+}
+
+function pick(point) {
+  let best = null, distance = 18;
+  for (const a of alerts.values()) {
+    if (!a.position || !matches(a)) continue;
+    const d = Math.hypot(px(a.position.x) - point.x, py(a.position.y) - point.y);
+    // À distance égale (superposition), l'alerte en attente l'emporte.
+    if (d < distance || (d === distance && a.status === "pending")) { best = a.id; distance = d; }
+  }
+  return best;
+}
+
+function initMap() {
+  const map = $("map");
+  map.onpointerdown = (e) => {
+    if (e.button !== 0) return;
+    map.setPointerCapture(e.pointerId);
+    if (!pointers.size) moved = 0;
+    pointers.set(e.pointerId, local(e));
+  };
+  map.onpointermove = (e) => {
+    const now = local(e), before = pointers.get(e.pointerId);
+    if (!before) {
+      const id = pick(now);
+      map.classList.toggle("over", id !== null);
+      setHover(id);
+      return;
+    }
+    const other = [...pointers].find(([id]) => id !== e.pointerId);
+    pointers.set(e.pointerId, now);
+    moved += Math.hypot(now.x - before.x, now.y - before.y);
+    if (moved < 5) return;
+    map.classList.add("drag");
+    view.auto = false;
+    if (other) {
+      const o = other[1];
+      const was = Math.hypot(before.x - o.x, before.y - o.y);
+      const is = Math.hypot(now.x - o.x, now.y - o.y);
+      if (was > 10 && is > 10) zoom(is / was, (now.x + o.x) / 2, (now.y + o.y) / 2);
+    } else {
+      view.x -= (now.x - before.x) / view.k;
+      view.y += (now.y - before.y) / view.k;
+      drawMap();
+    }
+  };
+  const release = (e) => {
+    if (!pointers.delete(e.pointerId)) return;
+    map.classList.remove("drag");
+    if (e.type === "pointerup" && moved < 5) {
+      const id = pick(local(e));
+      if (id !== null) select(id);
+    }
+  };
+  map.onpointerup = release;
+  map.onpointercancel = release;
+  map.onpointerleave = () => setHover(null);
+  map.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    const p = local(e);
+    zoom(Math.exp(-e.deltaY * .0015), p.x, p.y);
+  }, {passive: false});
+  $("zoom-in").onclick = () => zoom(1.4);
+  $("zoom-out").onclick = () => zoom(1 / 1.4);
+  $("fit").onclick = () => { view.auto = true; view.frame = null; drawMap(); };
+  new ResizeObserver(drawMap).observe(map);
+
+  for (const status of Object.keys(STATUS)) {
+    const item = element("li", $("legend"));
+    item.append(shape(status), STATUS[status].one);
+  }
+  const item = element("li", $("legend"));
+  const icon = svg("svg", item, {viewBox: "-11 -11 26 22", class: "shape", "aria-hidden": "true"});
+  droneMark(icon, {online: true, yaw: 0}, 0, 0);
+  item.append("Drone et trace");
+}
+
+/* Données */
+
+function render() {
+  renderTop();
+  renderDrones();
+  renderQueue();
+  renderDetail();
+  drawMap();
+}
+
+function record(list) {
+  const now = Date.now();
+  for (const d of list) {
+    if (!trails.has(d.drone_id)) trails.set(d.drone_id, []);
+    const trail = trails.get(d.drone_id);
+    const last = trail[trail.length - 1];
+    if (d.online && d.position) {
+      const {x, y} = d.position;
+      const gap = last ? Math.hypot(x - last.x, y - last.y) : 0;
+      if (gap > 50) trail.push(null);  // saut de pose : ne pas tracer un trajet inventé
+      if (!last || gap > .3) trail.push({x, y, t: now});
+    } else if (last) {
+      trail.push(null);
+    }
+    while (trail.length && (!trail[0] || now - trail[0].t > TRAIL_MS)) trail.shift();
+  }
+}
+
+function apply(data) {
+  let restarted = false, kept;
+  if (data.run !== run) {
+    // Serveur relancé : un même numéro peut désigner une autre alerte.
+    restarted = run !== null;
+    kept = alerts.get(selected);
+    run = data.run;
+    alerts.clear();
+    locked.clear();
+    trails.clear();
+    view.frame = null;
+    rows.forEach((row) => row.root.remove());
+    rows.clear();
+    select(null);
+  }
+  const fresh = new Map();
+  for (const a of data.alerts) {
+    const known = alerts.get(a.id);
+    // Une réponse en retard ne rouvre jamais une alerte décidée.
+    fresh.set(a.id, known && known.status !== "pending" && a.status === "pending" ? known : a);
+  }
+  alerts = fresh;
+  drones = data.drones;
+  loaded = true;
+  record(drones);
+  renderOptions($("f-target"), new Set(data.alerts.map((a) => a.target)), targetName);
+  renderOptions($("f-drone"),
+                new Set([...data.alerts, ...drones].map((o) => o.drone_id)), (id) => id);
+  if (restarted) {
+    // Le couple drone + uuid désigne la même alerte d'un démarrage à l'autre.
+    const same = kept && data.alerts.find((a) => a.drone_id === kept.drone_id &&
+                                                 a.uuid === kept.uuid);
+    if (same) select(same.id, {auto: true});
+    message("La plateforme a redémarré : " +
+            (same ? "sélection conservée." : "la sélection a été réinitialisée."));
+  }
+  if (selected === null) {
+    const first = ordered().find((a) => a.status === "pending" && matches(a));
+    if (first) select(first.id, {auto: true, reveal: false});
+  }
+}
+
+async function refresh() {
+  const sequence = ++requested;
+  try {
+    const answer = await fetch("/api/v1/alerts", {signal: AbortSignal.timeout(5000)});
+    if (!answer.ok) throw new Error(answer.status);
+    const data = await answer.json();
+    if (sequence < applied) return;
+    applied = sequence;
+    const date = Date.parse(answer.headers.get("Date"));
+    if (date) clockOffset = date + 500 - Date.now();  // l'en-tête est tronqué à la seconde
+    online = true;
+    lastSuccess = Date.now();
+    apply(data);
+  } catch (error) {
+    if (sequence < applied) return;
+    applied = sequence;
+    online = false;
+  }
+  render();
+}
+
+async function loadMap() {
+  try {
+    const answer = await fetch("/api/v1/map", {signal: AbortSignal.timeout(5000)});
+    if (!answer.ok) throw new Error(answer.status);
+    layout = await answer.json();
+    drawMap();
+  } catch (error) {
+    setTimeout(loadMap, 3000);
+  }
+}
+
+async function poll() {
+  await refresh();
+  setTimeout(poll, 1000);
+}
+
+function tick() {
+  $("clock").textContent = utc(Date.now() / 1000);
+}
+
+document.addEventListener("keydown", (e) => {
+  const key = e.key.toLowerCase();
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  // Une touche maintenue ne décide pas en série, y compris Entrée sur un bouton.
+  if (e.repeat && ["enter", " ", "v", "r"].includes(key)) { e.preventDefault(); return; }
+  if (e.target.tagName === "SELECT") return;
+  if (key === "v" || key === "r") {
+    e.preventDefault();
+    decide(key === "v" ? "confirmed" : "rejected");
+  } else if (key === "arrowup" || key === "arrowdown") {
+    e.preventDefault();
+    const order = ordered();
+    const visible = order.filter(listed);
+    if (!visible.length) return;
+    const down = key === "arrowdown";
+    // La sélection peut être hors de la file (filtrée) : repartir de sa place dans le tri.
+    const at = order.findIndex((a) => a.id === selected);
+    let next = at < 0 ? visible[0]
+        : down ? order.slice(at + 1).find(listed)
+        : order.slice(0, at).reverse().find(listed);
+    // Sélection hors de la file (déjà décidée, filtrée) et rien de ce côté : la rejoindre.
+    if (!next && !visible.some((a) => a.id === selected)) {
+      next = down ? visible[visible.length - 1] : visible[0];
+    }
+    if (next) select(next.id);
+  }
+});
+$("yes").onclick = () => decide("confirmed");
+$("no").onclick = () => decide("rejected");
+for (const id of ["f-status", "f-target", "f-drone", "sort"]) $(id).onchange = render;
+
+initMap();
+tick();
+setInterval(tick, 1000);
+render();
+loadMap();
+poll();
+</script>
+</body>
+</html>

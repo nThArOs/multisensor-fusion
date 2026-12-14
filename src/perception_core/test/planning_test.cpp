@@ -3,8 +3,10 @@
 #include <gtest/gtest.h>
 
 #include "perception_core/common/geometry.hpp"
+#include "perception_core/planning/command_retry.hpp"
 #include "perception_core/planning/local_planner.hpp"
 #include "perception_core/planning/mission.hpp"
+#include "perception_core/planning/sensor_watchdog.hpp"
 
 using namespace perception;
 using namespace perception::planning;
@@ -94,4 +96,82 @@ TEST(Mission, AdvancesAfterHold) {
   EXPECT_EQ(mission.index(), 1u);
   mission.update(Vec3(5, 0, 1), 2.2);
   EXPECT_TRUE(mission.finished());
+}
+
+TEST(Mission, SkipsUnreachableWaypointThenAborts) {
+  const Vec3 stuck(0, 0, 1);
+  MissionManager mission({{Vec3(5, 0, 1)},
+                          {Vec3(0, 0, 1)},
+                          {Vec3(9, 0, 1)},
+                          {Vec3(9, 9, 1)},
+                          {Vec3(0, 9, 1)},
+                          {Vec3(0, 5, 1)}},
+                         0.6, 10.0, 3);
+  mission.update(stuck, 0.0);
+  mission.update(stuck, 9.0);
+  EXPECT_EQ(mission.index(), 0u);
+  mission.update(stuck, 10.0);  // délai écoulé : sauté
+  EXPECT_EQ(mission.index(), 1u);
+  mission.update(stuck, 11.0);  // atteint : le compteur de sauts consécutifs repart de zéro
+  EXPECT_EQ(mission.index(), 2u);
+  mission.update(stuck, 21.0);
+  mission.update(stuck, 31.0);
+  EXPECT_FALSE(mission.finished());
+  EXPECT_EQ(mission.update(stuck, 41.0), nullptr);
+  EXPECT_TRUE(mission.aborted());
+  EXPECT_TRUE(mission.finished());
+  EXPECT_EQ(mission.skipped(), 4u);
+  EXPECT_FALSE(mission.completed());
+}
+
+TEST(Mission, IsNotCompletedWhenAWaypointWasSkipped) {
+  const Vec3 here(0, 0, 1);
+  MissionManager skipped({{Vec3(5, 0, 1)}, {here}}, 0.6, 10.0);
+  skipped.update(here, 0.0);
+  skipped.update(here, 10.0);  // premier point sauté
+  skipped.update(here, 11.0);  // dernier point atteint
+  EXPECT_TRUE(skipped.finished());
+  EXPECT_FALSE(skipped.aborted());
+  EXPECT_FALSE(skipped.completed());
+
+  MissionManager reached({{here}}, 0.6, 10.0);
+  reached.update(here, 0.0);
+  EXPECT_TRUE(reached.completed());
+}
+
+TEST(SensorWatchdog, HoldsThenLandsWhenASensorStops) {
+  SensorWatchdog dog;  // odométrie 0,5 s, lidar 1 s, atterrissage après 3 s
+  dog.feedOdometry(0.0);
+  EXPECT_EQ(dog.check(0.1), FlightHealth::kWaiting);  // pas encore de lidar
+  dog.feedLidar(0.1);
+  EXPECT_EQ(dog.check(0.2), FlightHealth::kOk);
+  EXPECT_EQ(dog.check(0.8), FlightHealth::kHold);  // odométrie périmée
+  dog.feedOdometry(1.0);
+  EXPECT_EQ(dog.check(1.0), FlightHealth::kOk);  // reprise
+  dog.feedOdometry(2.0);
+  EXPECT_EQ(dog.check(2.0), FlightHealth::kHold);  // lidar périmé
+  dog.feedOdometry(5.0);
+  EXPECT_EQ(dog.check(5.0), FlightHealth::kLand);
+  dog.feedOdometry(6.0);
+  dog.feedLidar(6.0);
+  EXPECT_EQ(dog.check(6.0), FlightHealth::kLand);  // décision définitive
+}
+
+TEST(CommandRetry, ResendsUntilAcceptedOrExhausted) {
+  CommandRetry retry(1.0, 3);
+  retry.accept();  // acquittement d'une commande jamais envoyée
+  EXPECT_FALSE(retry.accepted());
+  EXPECT_TRUE(retry.shouldSend(0.0));
+  EXPECT_FALSE(retry.shouldSend(0.5));
+  EXPECT_TRUE(retry.shouldSend(1.0));
+  EXPECT_TRUE(retry.shouldSend(2.0));
+  EXPECT_FALSE(retry.failed(2.5));  // on attend encore le dernier acquittement
+  EXPECT_FALSE(retry.shouldSend(3.0));
+  EXPECT_TRUE(retry.failed(3.0));
+
+  CommandRetry ok(1.0, 3);
+  EXPECT_TRUE(ok.shouldSend(0.0));
+  ok.accept();
+  EXPECT_FALSE(ok.shouldSend(5.0));
+  EXPECT_FALSE(ok.failed(5.0));
 }

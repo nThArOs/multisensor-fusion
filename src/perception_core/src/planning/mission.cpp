@@ -31,8 +31,12 @@ std::vector<Waypoint> makeOrbitInspection(const Vec3& home, const Vec3& structur
   return mission;
 }
 
-MissionManager::MissionManager(std::vector<Waypoint> waypoints, double acceptance_radius)
-    : waypoints_(std::move(waypoints)), acceptance_(acceptance_radius) {}
+MissionManager::MissionManager(std::vector<Waypoint> waypoints, double acceptance_radius,
+                               double waypoint_timeout_s, int max_consecutive_timeouts)
+    : waypoints_(std::move(waypoints)),
+      acceptance_(acceptance_radius),
+      timeout_s_(waypoint_timeout_s),
+      max_consecutive_timeouts_(max_consecutive_timeouts) {}
 
 const Waypoint* MissionManager::current() const {
   return finished() ? nullptr : &waypoints_[index_];
@@ -41,9 +45,15 @@ const Waypoint* MissionManager::current() const {
 const Waypoint* MissionManager::update(const Vec3& position, Time now) {
   if (finished()) return nullptr;
   const Waypoint& wp = waypoints_[index_];
+  if (!waypoint_start_) waypoint_start_ = now;
   if ((position - wp.position).norm() > acceptance_) {
     holding_ = false;
-    return &wp;
+    if (now - *waypoint_start_ < timeout_s_) return &wp;
+    ++skipped_;
+    aborted_ = ++consecutive_timeouts_ >= max_consecutive_timeouts_;
+    ++index_;
+    waypoint_start_ = now;
+    return current();
   }
   if (!holding_) {
     holding_ = true;
@@ -52,6 +62,8 @@ const Waypoint* MissionManager::update(const Vec3& position, Time now) {
   if (now - hold_start_ >= wp.hold_s) {
     ++index_;
     holding_ = false;
+    consecutive_timeouts_ = 0;
+    waypoint_start_ = now;
   }
   return current();
 }

@@ -27,6 +27,13 @@ InspectionNavigatorNode::InspectionNavigatorNode(const rclcpp::NodeOptions& opti
   altitudes_ = declare_parameter("orbit_altitudes", std::vector<double>{4.0, 8.0});
   points_per_orbit_ = static_cast<int>(declare_parameter("points_per_orbit", 8));
   hold_s_ = declare_parameter("waypoint_hold", 1.0);
+  waypoint_timeout_s_ = declare_parameter("waypoint_timeout", waypoint_timeout_s_);
+
+  perception::planning::WatchdogParams wd;
+  wd.odometry_timeout_s = declare_parameter("odometry_timeout", wd.odometry_timeout_s);
+  wd.lidar_timeout_s = declare_parameter("lidar_timeout", wd.lidar_timeout_s);
+  wd.land_delay_s = declare_parameter("failsafe_land_delay", wd.land_delay_s);
+  watchdog_ = perception::planning::SensorWatchdog(wd);
 
   // --- Carte et planification ---------------------------------------------------------
   perception::mapping::VoxelMapParams mp;
@@ -71,13 +78,21 @@ InspectionNavigatorNode::InspectionNavigatorNode(const rclcpp::NodeOptions& opti
 
 void InspectionNavigatorNode::onOdometry(const nav_msgs::msg::Odometry& msg) {
   const auto& p = msg.pose.pose;
+  const auto& v = msg.twist.twist.linear;
+  const Eigen::Vector4d q(p.orientation.x, p.orientation.y, p.orientation.z, p.orientation.w);
+  // Une odométrie invalide ne compte pas : le chien de garde la traitera comme absente.
+  if (!q.allFinite() || q.norm() < 0.5 ||
+      !Vec3(p.position.x, p.position.y, p.position.z).allFinite() ||
+      !Vec3(v.x, v.y, v.z).allFinite()) {
+    return;
+  }
+  watchdog_.feedOdometry(now().seconds());
   Pose pose = Pose::Identity();
   pose.linear() =
       Eigen::Quaterniond(p.orientation.w, p.orientation.x, p.orientation.y, p.orientation.z)
           .normalized()
           .toRotationMatrix();
   pose.translation() = Vec3(p.position.x, p.position.y, p.position.z);
-  const auto& v = msg.twist.twist.linear;
   const Vec3 v_world = pose.linear() * Vec3(v.x, v.y, v.z);
   ego_.addOdometry(toSeconds(msg.header.stamp), pose, v_world);
   position_ = pose.translation();
@@ -87,7 +102,8 @@ void InspectionNavigatorNode::onOdometry(const nav_msgs::msg::Odometry& msg) {
     // La mission est construite autour du point de décollage, à la première odométrie.
     mission_ = std::make_unique<perception::planning::MissionManager>(
         perception::planning::makeOrbitInspection(*position_, structure_center_, orbit_radius_,
-                                                  altitudes_, points_per_orbit_, hold_s_));
+                                                  altitudes_, points_per_orbit_, hold_s_),
+        0.6, waypoint_timeout_s_);
     mission_start_ = now().seconds();
     RCLCPP_INFO(get_logger(), "Mission d'inspection : %zu points de passage",
                 mission_->waypoints().size());
@@ -106,7 +122,9 @@ void InspectionNavigatorNode::onLidar(const sensor_msgs::msg::PointCloud2& msg) 
   if (!world_T_lidar) return;
   std::vector<Vec3> points = readXyz(msg);
   for (auto& p : points) p = *world_T_lidar * p;
+  if (points.empty()) return;  // nuage vide : lidar en panne, pas espace libre
   map_->insertScan(world_T_lidar->translation(), points);
+  watchdog_.feedLidar(now().seconds());
 }
 
 void InspectionNavigatorNode::onRadar(const sensor_msgs::msg::PointCloud2& msg) {
@@ -135,6 +153,25 @@ void InspectionNavigatorNode::onHotspots(const perception_msgs::msg::BearingArra
 
 void InspectionNavigatorNode::onControlTimer() {
   if (!mission_ || !position_ || mission_done_) return;
+  using perception::planning::FlightHealth;
+  switch (watchdog_.check(now().seconds())) {
+    case FlightHealth::kWaiting:
+      // Aucune consigne : le pont PX4 n'arme pas tant que le lidar n'a rien fourni.
+      RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 2000, "En attente du lidar");
+      return;
+    case FlightHealth::kHold:
+      RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 1000,
+                           "Odométrie ou lidar périmés : vol stationnaire");
+      publishVelocity(Vec3::Zero());
+      return;
+    case FlightHealth::kLand:
+      RCLCPP_ERROR(get_logger(), "Capteurs toujours périmés : atterrissage");
+      publishVelocity(Vec3::Zero());
+      finishMission();
+      return;
+    case FlightHealth::kOk:
+      break;
+  }
   const auto* wp = mission_->update(*position_, now().seconds());
   if (!wp) {
     finishMission();
@@ -145,27 +182,35 @@ void InspectionNavigatorNode::onControlTimer() {
     RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 2000,
                          "Aucune direction sûre : vol stationnaire");
   }
-  geometry_msgs::msg::TwistStamped twist;
-  twist.header.stamp = now();
-  twist.header.frame_id = world_frame_;
-  twist.twist.linear.x = cmd.velocity.x();
-  twist.twist.linear.y = cmd.velocity.y();
-  twist.twist.linear.z = cmd.velocity.z();
-  cmd_vel_pub_->publish(twist);
+  publishVelocity(cmd.velocity);
   std_msgs::msg::Float64 yaw;
   yaw.data = wp->yaw;
   cmd_yaw_pub_->publish(yaw);
+}
+
+void InspectionNavigatorNode::publishVelocity(const Vec3& velocity) {
+  geometry_msgs::msg::TwistStamped twist;
+  twist.header.stamp = now();
+  twist.header.frame_id = world_frame_;
+  twist.twist.linear.x = velocity.x();
+  twist.twist.linear.y = velocity.y();
+  twist.twist.linear.z = velocity.z();
+  cmd_vel_pub_->publish(twist);
 }
 
 void InspectionNavigatorNode::finishMission() {
   mission_done_ = true;
   land_pub_->publish(std_msgs::msg::Empty());
   const auto confirmed = anomalies_.confirmed();
-  RCLCPP_INFO(get_logger(), "Mission terminée en %.0f s : %zu défaut(s) thermique(s) confirmé(s)",
-              now().seconds() - mission_start_, confirmed.size());
+  const bool completed = mission_->completed();
+  RCLCPP_INFO(get_logger(), "Mission %s en %.0f s : %zu défaut(s) thermique(s) confirmé(s)",
+              completed ? "terminée" : "incomplète", now().seconds() - mission_start_,
+              confirmed.size());
 
   std::ofstream f(report_file_);
   f << "# Rapport d'inspection généré par inspection_navigator\n"
+    << "completed: " << (completed ? "true" : "false") << "\n"
+    << "skipped_waypoints: " << mission_->skipped() << "\n"
     << "duration_s: " << now().seconds() - mission_start_ << "\n"
     << "occupied_voxels: " << map_->numOccupied() << "\n"
     << "anomalies:\n";

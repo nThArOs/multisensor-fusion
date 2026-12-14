@@ -5,6 +5,7 @@
 #include "perception_core/common/geometry.hpp"
 #include "perception_core/sync/ego_motion.hpp"
 #include "perception_core/sync/reorder_buffer.hpp"
+#include "perception_core/sync/sensor_monitor.hpp"
 
 using namespace perception;
 using namespace perception::sync;
@@ -108,4 +109,66 @@ TEST(Geometry, WrapAngle) {
   EXPECT_NEAR(wrapAngle(3 * kPi / 2), -kPi / 2, 1e-12);
   EXPECT_NEAR(wrapAngle(-3 * kPi / 2), kPi / 2, 1e-12);
   EXPECT_NEAR(wrapAngle(kPi), kPi, 1e-12);
+}
+
+TEST(TimedBuffer, RestartsAfterABackwardsClockJump) {
+  TimedBuffer<int> buffer(5.0);
+  buffer.push(100.0, 1);
+  buffer.push(100.1, 2);
+  buffer.push(2.0, 3);  // simulation relancée
+  buffer.push(2.1, 4);
+  ASSERT_EQ(buffer.size(), 2u);
+  EXPECT_EQ(buffer.latest()->second, 4);
+  buffer.push(1e9, 5);  // horodatage aberrant : le flux normal reprend ensuite
+  buffer.push(2.2, 6);
+  EXPECT_EQ(buffer.latest()->second, 6);
+}
+
+TEST(ReorderBuffer, RestartsAfterABackwardsClockJump) {
+  ReorderBuffer<int> buffer(0.1);
+  buffer.observeClock(100.0);
+  buffer.push(99.9, 1);
+  buffer.push(100.05, 2);
+  EXPECT_EQ(buffer.popReady(100.1).size(), 1u);
+  EXPECT_TRUE(buffer.observeClock(2.0));
+  EXPECT_EQ(buffer.pending(), 0u);
+  EXPECT_TRUE(buffer.push(1.95, 3));
+  EXPECT_EQ(buffer.popReady(2.1).size(), 1u);
+  EXPECT_FALSE(buffer.observeClock(2.05));  // léger recul : rien à faire
+}
+
+TEST(ReorderBuffer, RejectsFarFutureStampsAndStaysBounded) {
+  ReorderBuffer<int> buffer(0.1, 1.0, 3);
+  buffer.observeClock(10.0);
+  EXPECT_FALSE(buffer.push(1e9, 0));
+  EXPECT_EQ(buffer.rejectedFuture(), 1u);
+  for (int k = 0; k < 5; ++k) EXPECT_TRUE(buffer.push(10.0 + 0.01 * k, k));
+  EXPECT_EQ(buffer.pending(), 3u);
+  EXPECT_EQ(buffer.overflowed(), 2u);
+  const auto ready = buffer.popReady(11.0);
+  ASSERT_EQ(ready.size(), 3u);
+  EXPECT_EQ(ready.front().second, 2);  // les plus anciens ont été abandonnés
+}
+
+TEST(SensorMonitor, AbsentThenOkThenStale) {
+  SensorMonitor monitor;
+  EXPECT_EQ(monitor.health(5.0, 1.0), SensorHealth::Absent);
+  monitor.markUsed(5.0);
+  EXPECT_EQ(monitor.health(5.5, 1.0), SensorHealth::Ok);
+  EXPECT_EQ(monitor.health(6.5, 1.0), SensorHealth::Stale);
+}
+
+TEST(EgoMotion, SensorVelocityIncludesTheLeverArm) {
+  EgoMotion ego;
+  // Porteur sur place, cap à +90°, qui tourne à 0,5 rad/s ; capteur 2 m devant.
+  const Pose heading = poseFromRpy(0, 0, kPi / 2, Vec3::Zero());
+  ego.addOdometry(0.0, heading, Vec3::Zero());
+  ego.addOdometry(1.0, heading, Vec3::Zero());
+  for (int i = 0; i <= 200; ++i) ego.addImu(yawRateSample(i * 0.005, 0.5));
+  Pose mount = Pose::Identity();
+  mount.translation() = Vec3(2, 0, 0);
+  const auto v = ego.sensorVelocityAt(0.5, mount);
+  ASSERT_TRUE(v);
+  EXPECT_NEAR(v->x(), -1.0, 1e-9);
+  EXPECT_NEAR(v->y(), 0.0, 1e-9);
 }

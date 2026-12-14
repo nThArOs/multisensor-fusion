@@ -4,6 +4,8 @@ px4_bridge:
     base_frame: base_link
     setpoint_rate: 20.0
     command_timeout: 0.5
+    command_ack_timeout: 1.0
+    command_max_attempts: 10
     auto_arm: true
 
 inspection_navigator:
@@ -16,6 +18,11 @@ inspection_navigator:
     orbit_altitudes: [4.0, 8.0]
     points_per_orbit: 8
     waypoint_hold: 1.0
+    waypoint_timeout: 60.0
+    # Sécurité : capteur périmé -> vitesse nulle, puis atterrissage (secondes)
+    odometry_timeout: 0.5
+    lidar_timeout: 1.0
+    failsafe_land_delay: 3.0
     # Carte et évitement
     map_resolution: 0.25
     map_max_range: 40.0

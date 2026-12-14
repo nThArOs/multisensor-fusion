@@ -12,6 +12,7 @@ concurrency:
 jobs:
   format:
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - name: clang-format
@@ -22,6 +23,7 @@ jobs:
   core-cpu:
     name: perception_core (CPU, tests + sanitizers)
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     strategy:
       matrix:
         build_type: [Release, Debug]
@@ -48,6 +50,7 @@ jobs:
   core-cuda:
     name: perception_core (compilation CUDA)
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
     container: nvidia/cuda:12.6.3-devel-ubuntu24.04
     steps:
       - uses: actions/checkout@v4
@@ -63,6 +66,7 @@ jobs:
   ros:
     name: Workspace ROS 2 Jazzy
     runs-on: ubuntu-24.04
+    timeout-minutes: 60
     container: ros:jazzy
     steps:
       - uses: actions/checkout@v4
@@ -83,12 +87,14 @@ jobs:
         shell: bash
         run: |
           source /opt/ros/jazzy/setup.bash
-          colcon test --event-handlers console_direct+
+          # px4_msgs est une interface tierce : ses linters durent plus d'une heure.
+          colcon test --event-handlers console_direct+ --packages-skip px4_msgs
           colcon test-result --verbose
 
   docker:
     name: Image Docker
     runs-on: ubuntu-24.04
+    timeout-minutes: 120
     if: github.event_name == 'push'
     needs: [core-cpu, ros]
     permissions:
@@ -102,12 +108,15 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      # GHCR refuse les majuscules, que le nom du propriétaire du dépôt contient.
+      - name: Nom de l'image en minuscules
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
       - uses: docker/build-push-action@v6
         with:
           context: .
           file: docker/Dockerfile
           target: runtime
           push: true
-          tags: ghcr.io/${{ github.repository }}:latest
+          tags: ${{ env.IMAGE }}:latest
           cache-from: type=gha
           cache-to: type=gha,mode=max

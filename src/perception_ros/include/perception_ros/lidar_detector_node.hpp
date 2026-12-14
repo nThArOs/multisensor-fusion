@@ -35,6 +35,7 @@ class LidarDetectorNode : public rclcpp::Node {
   rclcpp::Publisher<perception_msgs::msg::Detection3DArray>::SharedPtr publisher_;
   rclcpp::Subscription<sensor_msgs::msg::PointCloud2>::SharedPtr subscription_;
   rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_subscription_;
+  rclcpp::TimerBase::SharedPtr backend_timer_;
   double deskew_period_s_{0.0};      ///< 0 : nuage instantané (Gazebo)
   perception::sync::EgoMotion ego_;  ///< pose du porteur, pour la carte d\'espace libre
 };

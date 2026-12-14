@@ -43,6 +43,26 @@ TEST(VoxelMap, FreeSpaceClearsStaleObstacles) {
   EXPECT_FALSE(map.isInflated(Vec3(5, 0, 2)));  // l'inflation suit
 }
 
+TEST(VoxelMap, ThinObstacleSurvivesPassThroughRays) {
+  VoxelMap map;
+  const Vec3 origin(0, 0, 2);
+  // Un seul retour sur un câble, suivi de rayons du même scan qui le frôlent et le
+  // traversent dans le même voxel.
+  std::vector<Vec3> scan{Vec3(5.05, 0.05, 2.05)};
+  for (int i = 0; i < 20; ++i) scan.emplace_back(12.0, 0.12, 2.12);
+  for (int i = 0; i < 3; ++i) map.insertScan(origin, scan);
+  EXPECT_TRUE(map.isOccupied(Vec3(5.05, 0.05, 2.05)));
+}
+
+TEST(VoxelMap, OneUpdatePerVoxelPerScan) {
+  VoxelMap map;
+  // Cent retours dans le même voxel comptent pour une seule observation.
+  map.insertScan(Vec3(0, 0, 2), std::vector<Vec3>(100, Vec3(5, 0, 2)));
+  EXPECT_FALSE(map.isOccupied(Vec3(5, 0, 2)));
+  map.insertScan(Vec3(0, 0, 2), {Vec3(5, 0, 2)});
+  EXPECT_TRUE(map.isOccupied(Vec3(5, 0, 2)));
+}
+
 TEST(VoxelMap, RaycastFindsSurface) {
   VoxelMap map;
   for (int i = 0; i < 3; ++i) map.insertScan(Vec3(0, 0, 2), wallScan());

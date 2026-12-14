@@ -137,3 +137,435 @@ EgoMotion <── drone/odom (ENU/FLU) <── px4_bridge <── VehicleOdometr
   « best effort », extrinsèques lues une fois dans TF, horodatage capteur -> pose (EgoMotion).
 - Les conventions NED/FRD <-> ENU/FLU sont centralisées dans `common/frames.hpp`
   (testées dans `frames_test`).
+
+## Diagrammes UML
+
+Ces diagrammes reprennent les noms du code. Les classes ne montrent que les membres et méthodes utiles
+à la lecture. `..|>` : réalisation d'une interface ; losange plein : composition ; losange vide :
+agrégation ; flèche pointillée : dépendance.
+
+### Classes : détection lidar
+
+```mermaid
+classDiagram
+  direction LR
+  class LidarDetector {
+    +detect(cloud_sensor, out_T_sensor, world_T_out, stamp) vector~LidarDetection~
+    +lastStats() LidarDetectorStats
+    +backend() string
+  }
+  class PointCloudPreprocessor {
+    <<interface>>
+    +process(cloud_sensor, out_T_sensor) vector~PointXYZI~
+    +backend() string
+  }
+  class GroundSegmenter {
+    +segment(points) GroundSegmentation
+  }
+  class EuclideanClusterer {
+    +cluster(points, novelty) vector~LidarDetection~
+  }
+  class FreeSpaceMap {
+    +integrate(points, obstacles, sensor, world_T_base, stamp)
+    +judge(point, world_T_base, stamp) Novelty
+  }
+  class LidarDetection
+
+  LidarDetector *-- "1" PointCloudPreprocessor : preprocessor_
+  LidarDetector *-- "1" GroundSegmenter : ground_
+  LidarDetector *-- "1" EuclideanClusterer : clusterer_
+  LidarDetector *-- "0..1" FreeSpaceMap : free_space_
+  LidarDetector ..> LidarDetection : produit
+```
+
+`LidarDetector` enchaîne prétraitement, retrait du sol et regroupement. La carte d'espace libre,
+facultative, sert à prouver qu'un objet bouge.
+
+### Classes : détection infrarouge et radar
+
+```mermaid
+classDiagram
+  direction LR
+  class HotspotDetector {
+    +detect(image, width, height) vector~BearingDetection~
+    +backend() string
+  }
+  class ThresholdBackend {
+    <<interface>>
+    +apply(image, num_pixels, sigma_k, min_abs, mask_out) float
+    +name() string
+  }
+  class PinholeCamera {
+    +project(point_body) optional~Vec2~
+    +bearing(pixel) Vec3
+  }
+  class RadarSimulator {
+    +scan(world_T_radar, radar_velocity, targets, add_noise) vector~RadarDetection~
+    +setSceneRange(range)
+  }
+  class BearingDetection
+  class RadarParams
+  class SimTarget
+  class RadarDetection
+
+  HotspotDetector *-- "1" ThresholdBackend : threshold_
+  HotspotDetector *-- "1" PinholeCamera : camera_
+  HotspotDetector ..> BearingDetection : produit
+  RadarSimulator *-- "1" RadarParams : params_
+  RadarSimulator ..> SimTarget : lit
+  RadarSimulator ..> RadarDetection : produit
+```
+
+La détection infrarouge ne donne qu'une direction. Le radar est simulé à partir de la vérité
+terrain.
+
+### Classes : backends de calcul et repli CPU
+
+```mermaid
+classDiagram
+  direction TB
+  class PointCloudPreprocessor {
+    <<interface>>
+    +process(cloud_sensor, out_T_sensor) vector~PointXYZI~
+    +backend() string
+  }
+  class ThresholdBackend {
+    <<interface>>
+    +apply(image, num_pixels, sigma_k, min_abs, mask_out) float
+    +name() string
+  }
+  class CpuPreprocessor
+  class FallbackPreprocessor
+  class CudaPreprocessor {
+    <<fichier .cu>>
+  }
+  class CpuThresholdBackend
+  class FallbackThreshold
+  class CudaThresholdBackend {
+    <<fichier .cu>>
+  }
+  class gpu {
+    <<utility>>
+    +isAvailable() bool
+    +makeCudaPreprocessor(params) unique_ptr~PointCloudPreprocessor~
+    +makeCudaThresholdBackend() unique_ptr~ThresholdBackend~
+  }
+
+  CpuPreprocessor ..|> PointCloudPreprocessor
+  CudaPreprocessor ..|> PointCloudPreprocessor
+  FallbackPreprocessor ..|> PointCloudPreprocessor
+  FallbackPreprocessor *-- "0..1" PointCloudPreprocessor : primary_
+  FallbackPreprocessor *-- "1" PointCloudPreprocessor : fallback_
+  CpuThresholdBackend ..|> ThresholdBackend
+  CudaThresholdBackend ..|> ThresholdBackend
+  FallbackThreshold ..|> ThresholdBackend
+  FallbackThreshold *-- "0..1" ThresholdBackend : primary_
+  FallbackThreshold *-- "1" ThresholdBackend : fallback_
+  gpu ..> FallbackPreprocessor : crée
+  gpu ..> FallbackThreshold : crée
+  gpu ..> CudaPreprocessor : crée
+  gpu ..> CudaThresholdBackend : crée
+```
+
+`makePreprocessor` et `makeThresholdBackend` rendent le backend CPU ou, avec un GPU et sauf demande
+`cpu`, un `Fallback*` qui abandonne à la première exception son `primary_` CUDA (nul si
+l'initialisation échoue). Les chemins CUDA sont compilés par la CI mais n'ont jamais été exécutés.
+
+### Classes : synchronisation
+
+```mermaid
+classDiagram
+  direction TB
+  class EgoMotion {
+    +addOdometry(t, world_T_base, velocity_world)
+    +addImu(sample)
+    +poseAt(t) optional~Pose~
+    +velocityAt(t) optional~Vec3~
+    +sensorVelocityAt(t, base_T_sensor) optional~Vec3~
+  }
+  class PoseBuffer {
+    +push(t, pose)
+    +at(t) optional~Pose~
+  }
+  class ImuIntegrator {
+    +push(sample)
+    +deltaRotation(ta, tb) optional~Quaterniond~
+  }
+  class TimedBuffer~T~ {
+    +push(t, value)
+    +bracket(t)
+    +interpolate(t, lerp) optional~T~
+  }
+  class ReorderBuffer~T~ {
+    +push(stamp, value) bool
+    +observeClock(now) bool
+    +popReady(now)
+  }
+  class SensorMonitor {
+    +markUsed(now)
+    +health(now, timeout_s) SensorHealth
+  }
+
+  EgoMotion *-- "1" PoseBuffer : poses_
+  EgoMotion *-- "1" ImuIntegrator : imu_
+  EgoMotion *-- "1" TimedBuffer : velocities_
+  PoseBuffer *-- "1" TimedBuffer : buffer_
+  ImuIntegrator *-- "1" TimedBuffer : buffer_
+```
+
+`EgoMotion` donne la pose du porteur à la date de chaque mesure. `ReorderBuffer` et `SensorMonitor`
+n'ont pas de lien avec lui dans le cœur : c'est le nœud `fusion_tracker` qui les assemble.
+
+### Classes : pistage
+
+```mermaid
+classDiagram
+  direction LR
+  class MultiTargetTracker {
+    +processScan(stamp, scan, coverage)
+    +prune(now)
+    +reset()
+    +tracksAt(t, confirmed_only) vector~Track~
+    +tracks() vector~Track~
+  }
+  class MotionModel {
+    <<interface>>
+    +predict(x, P, dt)
+  }
+  class ConstantVelocityModel
+  class TrackLifecycle {
+    +onUpdate(track)
+    +shouldDelete(track, now) bool
+  }
+  class Track {
+    +int id
+    +StateVec x
+    +StateCov P
+    +TrackStatus status
+    +double existence
+    +double vehicle_probability
+  }
+
+  MultiTargetTracker o-- "1" MotionModel : motion_ (partagé)
+  MultiTargetTracker *-- "1" TrackLifecycle : lifecycle_
+  MultiTargetTracker *-- "0..*" Track : tracks_
+  MultiTargetTracker ..> ConstantVelocityModel : par défaut
+  ConstantVelocityModel ..|> MotionModel
+  TrackLifecycle ..> Track
+```
+
+Le mouvement et les règles de vie des pistes sont sortis du pisteur. Il crée un
+`ConstantVelocityModel` si on ne lui fournit pas de `MotionModel`.
+
+### Classes : mesures du pisteur
+
+```mermaid
+classDiagram
+  direction LR
+  class MultiTargetTracker {
+    +processScan(stamp, scan, coverage)
+  }
+  class Measurement {
+    +Time stamp
+    +int sensor_id
+    +MeasurementData data
+  }
+  class CartesianMeasurement
+  class RadarMeasurement
+  class BearingMeasurement
+  class MeasurementModel {
+    <<interface>>
+    +linearize(x) Linearization
+    +initialState(velocity_sigma) optional~InitialState~
+  }
+  class CartesianModel
+  class RadarSphericalModel
+  class BearingModel
+
+  MultiTargetTracker ..> Measurement : consomme
+  MultiTargetTracker ..> MeasurementModel : makeMeasurementModel()
+  Measurement *-- "0..1" CartesianMeasurement : data (variant)
+  Measurement *-- "0..1" RadarMeasurement : data (variant)
+  Measurement *-- "0..1" BearingMeasurement : data (variant)
+  MeasurementModel <|.. CartesianModel
+  MeasurementModel <|.. RadarSphericalModel
+  MeasurementModel <|.. BearingModel
+```
+
+`data` contient exactement une des trois mesures. Les trois modèles concrets sont internes à
+`measurement_model.cpp` : le pisteur ne manipule que `MeasurementModel`.
+
+### Composants ROS 2
+
+Mermaid n'ayant pas de diagramme de composants, ceux-ci sont des `flowchart` avec les stéréotypes
+«component» et «interface» (un topic et son type de message) ; `/clock`, `/tf`, `/diagnostics` et les
+marqueurs RViz sont omis.
+
+#### Fusion
+
+```mermaid
+flowchart LR
+  gz["«component»<br/>gz_bridge"]
+  pts(["«interface» lidar/points<br/>sensor_msgs/PointCloud2"])
+  th(["«interface» thermal/image, camera_info<br/>sensor_msgs/Image, CameraInfo"])
+  gt(["«interface» gt/poses<br/>tf2_msgs/TFMessage"])
+  imu(["«interface» imu<br/>sensor_msgs/Imu"])
+  odom(["«interface» ego/odom<br/>nav_msgs/Odometry"])
+  lidar["«component»<br/>lidar_detector"]
+  thermal["«component»<br/>thermal_detector"]
+  radar["«component»<br/>radar_sim"]
+  det(["«interface» lidar/detections<br/>Detection3DArray"])
+  bear(["«interface» thermal/detections<br/>BearingArray"])
+  scan(["«interface» radar/scan<br/>RadarScan"])
+  turret(["«interface» turret/detections<br/>BearingArray"])
+  fusion["«component»<br/>fusion_tracker"]
+  calib["«component»<br/>calibration"]
+  tracks(["«interface» fusion/tracks<br/>TrackArray"])
+
+  gz --> pts & th & gt & imu & odom
+  pts --> lidar & radar
+  th --> thermal
+  gt --> radar
+  imu --> radar & fusion
+  odom --> lidar & radar & fusion
+  lidar --> det
+  thermal --> bear
+  radar --> scan
+  det --> fusion & calib
+  bear --> fusion & calib
+  scan --> fusion & calib
+  turret --> fusion
+  fusion --> tracks
+```
+
+Les quatre nœuds `lidar_detector`, `thermal_detector`, `radar_sim` et `fusion_tracker` partagent le
+conteneur `perception_container` ; les types sans préfixe viennent de `perception_msgs`.
+
+#### Autonomie et scénario de simulation
+
+```mermaid
+flowchart LR
+  inputs(["«interface» turret/image, turret/joint_state<br/>sensor_msgs/Image, JointState"])
+  det(["«interface» lidar/detections<br/>Detection3DArray"])
+  tracks(["«interface» fusion/tracks<br/>TrackArray"])
+  pts(["«interface» lidar/points<br/>sensor_msgs/PointCloud2"])
+  odom(["«interface» ego/odom<br/>nav_msgs/Odometry"])
+  att["«component»<br/>attention"]
+  nav["«component»<br/>navigation"]
+  drv["«component»<br/>scenario_driver"]
+  turret(["«interface» turret/detections<br/>BearingArray"])
+  pan(["«interface» turret/cmd_pan<br/>std_msgs/Float64"])
+  ego(["«interface» /model/ego/cmd_vel<br/>geometry_msgs/Twist"])
+  others(["«interface» /model/{nom}/cmd_vel<br/>geometry_msgs/Twist"])
+  gz["«component»<br/>gz_bridge"]
+
+  inputs & det & tracks & odom --> att
+  tracks & pts & odom --> nav
+  att --> turret & pan
+  nav --> ego
+  drv --> others
+  pan & ego & others --> gz
+```
+
+`attention` et `navigation` ne sont lancés qu'avec `autonomous:=true`, et `scenario_driver` laisse
+alors le porteur à `navigation` ; les capteurs d'entrée viennent de `gz_bridge`, l'image annotée
+`turret/annotated` est omise.
+
+#### Alertes
+
+```mermaid
+flowchart LR
+  gz["«component»<br/>gz_bridge"]
+  patrol["«component»<br/>patrol"]
+  img(["«interface» /cam/image<br/>sensor_msgs/Image"])
+  pose(["«interface» /drone/pose<br/>geometry_msgs/PoseStamped"])
+  alerts["«component»<br/>alerts (alert_node)"]
+  out(["«interface» /alerts, /alerts/annotated<br/>std_msgs/String, sensor_msgs/Image"])
+  api(["«interface» HTTP /api/v1/alerts, /api/v1/status<br/>JSON"])
+  platform["«component»<br/>platform_server (sans ROS)"]
+
+  gz --> img --> alerts
+  patrol --> pose --> alerts
+  alerts --> out
+  alerts -->|POST| api --> platform
+```
+
+Topics de la patrouille simulée (profil `drone.yaml`, dont le `/cam/camera_info` facultatif n'est
+publié par personne ici) ; un profil peut aussi déclarer un télémètre (`Range`) ou une `Odometry` à
+la place de la `PoseStamped`.
+
+#### Drone d'inspection
+
+```mermaid
+flowchart LR
+  px4["«component»<br/>PX4"]
+  fmu(["«interface» /fmu/in/*, /fmu/out/*<br/>px4_msgs"])
+  bridge["«component»<br/>px4_bridge"]
+  odom(["«interface» drone/odom<br/>nav_msgs/Odometry"])
+  gz["«component»<br/>gz_bridge"]
+  clouds(["«interface» drone/lidar/points, drone/radar/points<br/>sensor_msgs/PointCloud2"])
+  img(["«interface» /drone/thermal/image, camera_info<br/>sensor_msgs/Image, CameraInfo"])
+  thermal["«component»<br/>thermal_detector"]
+  bear(["«interface» thermal/detections<br/>BearingArray"])
+  navig["«component»<br/>inspection_navigator"]
+  cmd(["«interface» drone/cmd_vel, drone/cmd_yaw, drone/land<br/>TwistStamped, Float64, Empty"])
+
+  px4 <--> fmu <--> bridge
+  bridge --> odom --> navig
+  gz --> clouds --> navig
+  gz --> img --> thermal --> bear --> navig
+  navig --> cmd --> bridge
+```
+
+Chaîne lancée par `inspection.launch.py` avec PX4 en simulation (SITL) ; elle n'a jamais piloté un
+drone réel, et son code de sécurité actuel n'a pas été essayé avec PX4.
+
+### Déploiement
+
+Comme pour les composants, c'est un `flowchart`, avec les stéréotypes «node» et «artifact».
+
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 420, "subGraphTitleMargin": {"bottom": 16}}}}%%
+flowchart TB
+  fc["«node»<br/>contrôleur de vol PX4<br/>(jamais essayé)"]
+  subgraph drone["«node» Drone réel (prévu, jamais essayé)"]
+    driver["«artifact»<br/>pilotes caméra,<br/>télémètre"]
+    px4b["«artifact»<br/>MicroXRCEAgent,<br/>px4_bridge (facultatif)"]
+    onnxR["«artifact»<br/>yolox_nano.onnx"]
+    alertR["«artifact»<br/>alert_node,<br/>drone_real.yaml"]
+    boxR[("«artifact»<br/>drone_state/outbox/")]
+    driver --> alertR
+    px4b -->|drone/odom| alertR
+    onnxR -.-> alertR
+    alertR --> boxR
+  end
+  subgraph sim["«node» PC de simulation (exécuté)"]
+    gazebo["«artifact»<br/>Gazebo, gz_bridge,<br/>patrol_node"]
+    onnxS["«artifact»<br/>yolox_nano.onnx"]
+    alertS["«artifact»<br/>alert_node,<br/>drone.yaml"]
+    boxS[("«artifact»<br/>drone_state/outbox/")]
+    gazebo --> alertS
+    onnxS -.-> alertS
+    alertS --> boxS
+  end
+  subgraph op["«node» Plateforme opérateur"]
+    server["«artifact»<br/>platform_server.py,<br/>index.html"]
+    files[("«artifact»<br/>alerts.json, crops/,<br/>frames/, feedback/")]
+    server <--> files
+  end
+  browser["«node»<br/>navigateur de l'opérateur"]
+
+  fc -->|série, uXRCE-DDS| px4b
+  boxR -->|HTTP POST<br/>/api/v1/alerts| server
+  boxS -->|HTTP POST<br/>/api/v1/alerts| server
+  files ~~~ browser
+  browser -->|HTTP : page<br/>et décisions| server
+
+  classDef untested stroke-dasharray:6 4
+  class driver,px4b,alertR,onnxR,boxR,fc untested
+```
+
+En pointillés, la partie drone réel, jamais essayée sur matériel : le reste n'a tourné qu'en
+simulation, et la plateforme (même PC ou autre machine) n'a jamais reçu d'alertes d'un drone réel. La
+fusion (`perception_ros`) n'a aucun lancement pour drone réel, le modèle ONNX n'est pas versionné et
+le battement de coeur (`/api/v1/status`) ne passe pas par la boîte d'envoi.

@@ -506,6 +506,7 @@ compile et teste le workspace ROS, et publie l'image Docker sur GHCR.
 | Pour aller plus loin | |
 |---|---|
 | [docs/architecture.md](docs/architecture.md) | Modules, dépendances, design patterns, flux de données |
+| [Diagrammes UML](docs/architecture.md#diagrammes-uml) | Classes, composants ROS 2, déploiement |
 | [perception_alerts](src/perception_alerts/README.md) | Alertes : lancement, profil du drone, pannes, paramètres |
 | [PROTOCOLE.md](src/perception_alerts/PROTOCOLE.md) | Format des messages drone vers plateforme |
 | [INSTRUMENTATION.md](src/perception_alerts/INSTRUMENTATION.md) | Passage sur un drone réel |
